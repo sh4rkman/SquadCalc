@@ -69,7 +69,13 @@ class Rotated extends ImageOverlay {
 
     onRemove(map) {
         map.off("zoomend resetview", this._reset, this);
-        super.onRemove(map);
+        // Not super.onRemove(map): base ImageOverlay.onRemove() removes its own
+        // this._clip wrapper div (added in Leaflet 2.0.0-beta.6), which this class
+        // never creates - it manages its own this._image div/img pair instead.
+        this._image.remove();
+        if (this.options.interactive) {
+            this.removeInteractiveTarget(this._rawImage);
+        }
     }
 
 
