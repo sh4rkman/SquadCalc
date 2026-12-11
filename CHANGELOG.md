@@ -1,8 +1,9 @@
-# <img src="https://img.shields.io/badge/-minor%20release-cd6f68?style=for-the-badge"> **46.3.0** *(2026-11-XX)*
+# <img src="https://img.shields.io/badge/-minor%20release-cd6f68?style=for-the-badge"> **46.3.0** *(2026-12-11)*
 
 </br><img src="https://img.shields.io/badge/-new%20features-green">
 - Added Oskil River
 - Updated BlackCoast, Gorodok, Goosebay, Manicouagan and Yehorivka minimaps
+- Added a quick search bar: press `Ctrl+F` on the map to search and jump to any map, layer or flag (shortcut can be changed in `Settings > Shortcuts`)
 - Settings have been fully reworked
   - You can know research settings by keywords
   - Each setting now have a proper description directly under it
@@ -19,6 +20,7 @@
   - Tons of performance improvements
   - Tons of accessibility improvements
 - Reworked dropdowns (Migrated from select2 to choices.js, dropped jQuery entierely)
+- All layers are now loaded once at startup, the layer dropdown fills instantly when switching map
 
 
 </br><img src="https://img.shields.io/badge/-bug%20fixes-b22">  

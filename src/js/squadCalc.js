@@ -7,7 +7,7 @@ import { animateCSS, animateCalc } from "./animations.js";
 import { triggerChange } from "./domUtils.js";
 import { loadLanguage } from "./localization.js";
 import { tooltip_save, createSessionTooltips, leaveSessionTooltips } from "./tooltips.js";
-import { checkApiHealth, fetchLayersByMap, fetchLayerByName } from "./squadCalcAPI.js";
+import { checkApiHealth, fetchAllLayers, fetchLayersByMap, fetchLayerByName } from "./squadCalcAPI.js";
 import { initWebSocket } from "./smcConnector.js";
 import { LatLng } from "leaflet";
 import SquadServersBrowser from "./squadServersBrowser.js";
@@ -15,6 +15,7 @@ import SquadSession from "./squadSession.js";
 import SquadFiringSolution from "./squadFiringSolution.js";
 import SquadSettings from "./squadSettings.js";
 import SquadXmas from "./squadXmas.js";
+import SquadQuickSearch from "./squadQuickSearch.js";
 import packageInfo from "../../package.json";
 import { marked, Renderer } from "marked";
 import Choices from "choices.js";
@@ -62,6 +63,7 @@ export default class SquadCalc {
             clearTargets:     { key: "Delete",  ctrl: false, alt: false, shift: false },
             deleteLastTarget: { key: "z",       ctrl: true,  alt: false, shift: false },
             saveMap:          { key: "s",       ctrl: true,  alt: false, shift: false },
+            quickSearch:      { key: "f",       ctrl: true,  alt: false, shift: false },
         };
     }
 
@@ -73,6 +75,7 @@ export default class SquadCalc {
             { id: "clearTargets",     i18nKey: "settings:clearTargets"      },
             { id: "deleteLastTarget", i18nKey: "settings:deleteLastTarget"  },
             { id: "saveMap",          i18nKey: "settings:saveMap"           },
+            { id: "quickSearch",      i18nKey: "settings:quickSearch"       },
         ];
     }
 
@@ -104,6 +107,7 @@ export default class SquadCalc {
 
     init() {
         this.urlIntent = this.parseUrlIntent();
+        fetchAllLayers().then((index) => { this.allLayers = index; }).catch(() => {});
         loadLanguage(this.supportedLanguages);
         initMapsProperties();
         this.userSettings.init();
@@ -634,6 +638,85 @@ export default class SquadCalc {
     /**
      * Retrieve list of available layers name from squadcalc api
      */
+    /**
+     * Layers of a map, from the startup bulk fetch (per-map API call only if that failed)
+     * @param {string} mapName - map name as used by the API
+     * @param {string[]} enabledMods - mod keys whose layers to include
+     * @returns {Promise<Array>} [{ rawName, shortName, mod }]
+     */
+    getLayersForMap(mapName, enabledMods) {
+        const wanted = new Set(enabledMods.map(mod => mod.toLowerCase()));
+        return fetchAllLayers()
+            .then(index => (index[mapName.toLowerCase()] ?? []).filter(layer => !layer.mod || wanted.has(layer.mod.toLowerCase())))
+            .catch(() => fetchLayersByMap(mapName, enabledMods));
+    }
+
+    /**
+     * Dropdown label and URL id for one layer
+     * @param {Object} layer - { rawName, shortName, mod }
+     * @param {string} mapName - map name the layer belongs to
+     * @param {string} [modKey] - client-side mod key (casing as in MODS), omit for vanilla
+     * @returns {{ label: string, urlid: string }}
+     */
+    buildLayerChoice(layer, mapName, modKey) {
+        if (!modKey) return { label: layer.shortName, urlid: layer.shortName.replaceAll(" ", "") };
+
+        // rawName sometimes carries an extra variant tag between the mod prefix and the
+        // map name (e.g. "SU_GoingDark_Anvil_AAS_v1") that shortName doesn't reflect.
+        // mapName itself can contain underscores (e.g. "Hrodna_Border"), so it's matched
+        // as a token subsequence rather than a single token.
+        const tokens = layer.rawName.split("_");
+        const mapNameTokens = mapName.toLowerCase().split("_");
+        let mapIdx = -1;
+        for (let i = 0; i <= tokens.length - mapNameTokens.length; i++) {
+            if (mapNameTokens.every((t, j) => tokens[i + j].toLowerCase() === t)) {
+                mapIdx = i;
+                break;
+            }
+        }
+        const prefixTag = mapIdx > 1 ? tokens.slice(1, mapIdx).join(" ") : "";
+        const tagsBeforeShortName = [prefixTag];
+
+        // rawName can also carry an extra tag AFTER the version number that shortName
+        // doesn't reflect (e.g. "SU_Chornivsk_RVAAS_v1_Large" vs "..._v1", or GC's
+        // "GC_VenatorAssault_INV_V1_R" / "..._V1_S" faction-locked variants, sometimes
+        // hyphenated onto the version token itself like "GC_Venator_SKM_V1-L").
+        // Anything found after/attached to the version token is treated as a suffix tag.
+        let suffixTag = "";
+        const verIdx = tokens.findIndex(t => /^v\d+/i.test(t));
+        if (verIdx !== -1) {
+            const [, dashSuffix] = tokens[verIdx].split("-");
+            const typeTokenIdx = verIdx - 1;
+            const typeToken = typeTokenIdx >= 0 ? tokens[typeTokenIdx] : null;
+            const firstWord = layer.shortName.trim().split(" ")[0];
+
+            // A separate tag can also sit between the map name and the type token
+            // (e.g. "SD_AlBasrah_Legacy_Invasion_v1" vs "SD_AlBasrah_Invasion_v1").
+            if (mapIdx !== -1 && typeTokenIdx > mapIdx + mapNameTokens.length) {
+                tagsBeforeShortName.push(tokens.slice(mapIdx + mapNameTokens.length, typeTokenIdx).join(" "));
+            }
+
+            let typeSuffix = "";
+            if (typeToken && typeToken.toLowerCase() !== firstWord.toLowerCase()) {
+                if (typeToken.length > firstWord.length && typeToken.toLowerCase().startsWith(firstWord.toLowerCase())) {
+                    // glued-on suffix, e.g. "SeedVehicle" vs "Seed"
+                    typeSuffix = typeToken.slice(firstWord.length);
+                } else if (typeToken !== typeToken.toUpperCase()) {
+                    // A genuinely different mode name mapped to the same shortName
+                    // (e.g. "Rampage"/"Track_Attack" both showing as "Invasion"/"RAAS"),
+                    // as opposed to an all-caps abbreviation like "INV"/"SKM" that's just
+                    // shorthand for a shortName word it doesn't otherwise match.
+                    tagsBeforeShortName.push(typeToken);
+                }
+            }
+
+            suffixTag = [typeSuffix, dashSuffix, ...tokens.slice(verIdx + 1)].filter(Boolean).join(" ");
+        }
+
+        const label = [...tagsBeforeShortName, layer.shortName.trim(), suffixTag].filter(Boolean).join(" ");
+        return { label, urlid: `${modKey}_${label.replaceAll(" ", "")}` };
+    }
+
     loadLayers() {
         this.minimap.spin(true, this.minimap.spinOptions);
         document.getElementById("layerSelector").style.display = "none";
@@ -641,7 +724,7 @@ export default class SquadCalc {
 
         const enabledMods = this._getUniqueMods().filter(mod => this.userSettings.isModEnabled(mod));
 
-        fetchLayersByMap(this.minimap.activeMap.name, enabledMods).then(layers => {
+        this.getLayersForMap(this.minimap.activeMap.name, enabledMods).then(layers => {
 
             if (layers.length === 0) {
                 this.minimap.spin(false);
@@ -658,68 +741,16 @@ export default class SquadCalc {
             const mapName = this.minimap.activeMap.name;
 
             const vanillaChoices = layers.filter(layer => !layer.mod).map((layer) => {
-                meta.set(layer.rawName, { urlid: layer.shortName.replaceAll(" ", "") });
-                return { value: layer.rawName, label: layer.shortName };
+                const { label, urlid } = this.buildLayerChoice(layer, mapName);
+                meta.set(layer.rawName, { urlid });
+                return { value: layer.rawName, label };
             });
 
             const moddedGroups = enabledMods.map((modKey) => {
                 const modChoices = layers.filter(layer => layer.mod?.toLowerCase() === modKey.toLowerCase()).map((layer) => {
-                    // rawName sometimes carries an extra variant tag between the mod prefix and the
-                    // map name (e.g. "SU_GoingDark_Anvil_AAS_v1") that shortName doesn't reflect.
-                    // mapName itself can contain underscores (e.g. "Hrodna_Border"), so it's matched
-                    // as a token subsequence rather than a single token.
-                    const tokens = layer.rawName.split("_");
-                    const mapNameTokens = mapName.toLowerCase().split("_");
-                    let mapIdx = -1;
-                    for (let i = 0; i <= tokens.length - mapNameTokens.length; i++) {
-                        if (mapNameTokens.every((t, j) => tokens[i + j].toLowerCase() === t)) {
-                            mapIdx = i;
-                            break;
-                        }
-                    }
-                    const prefixTag = mapIdx > 1 ? tokens.slice(1, mapIdx).join(" ") : "";
-                    const tagsBeforeShortName = [prefixTag];
-
-                    // rawName can also carry an extra tag AFTER the version number that shortName
-                    // doesn't reflect (e.g. "SU_Chornivsk_RVAAS_v1_Large" vs "..._v1", or GC's
-                    // "GC_VenatorAssault_INV_V1_R" / "..._V1_S" faction-locked variants, sometimes
-                    // hyphenated onto the version token itself like "GC_Venator_SKM_V1-L").
-                    // Anything found after/attached to the version token is treated as a suffix tag.
-                    let suffixTag = "";
-                    const verIdx = tokens.findIndex(t => /^v\d+/i.test(t));
-                    if (verIdx !== -1) {
-                        const [, dashSuffix] = tokens[verIdx].split("-");
-                        const typeTokenIdx = verIdx - 1;
-                        const typeToken = typeTokenIdx >= 0 ? tokens[typeTokenIdx] : null;
-                        const firstWord = layer.shortName.trim().split(" ")[0];
-
-                        // A separate tag can also sit between the map name and the type token
-                        // (e.g. "SD_AlBasrah_Legacy_Invasion_v1" vs "SD_AlBasrah_Invasion_v1").
-                        if (mapIdx !== -1 && typeTokenIdx > mapIdx + mapNameTokens.length) {
-                            tagsBeforeShortName.push(tokens.slice(mapIdx + mapNameTokens.length, typeTokenIdx).join(" "));
-                        }
-
-                        let typeSuffix = "";
-                        if (typeToken && typeToken.toLowerCase() !== firstWord.toLowerCase()) {
-                            if (typeToken.length > firstWord.length && typeToken.toLowerCase().startsWith(firstWord.toLowerCase())) {
-                                // glued-on suffix, e.g. "SeedVehicle" vs "Seed"
-                                typeSuffix = typeToken.slice(firstWord.length);
-                            } else if (typeToken !== typeToken.toUpperCase()) {
-                                // A genuinely different mode name mapped to the same shortName
-                                // (e.g. "Rampage"/"Track_Attack" both showing as "Invasion"/"RAAS"),
-                                // as opposed to an all-caps abbreviation like "INV"/"SKM" that's just
-                                // shorthand for a shortName word it doesn't otherwise match.
-                                tagsBeforeShortName.push(typeToken);
-                            }
-                        }
-
-                        suffixTag = [typeSuffix, dashSuffix, ...tokens.slice(verIdx + 1)].filter(Boolean).join(" ");
-                    }
-
-                    const displayName = [...tagsBeforeShortName, layer.shortName.trim(), suffixTag].filter(Boolean).join(" ");
-
-                    meta.set(layer.rawName, { urlid: `${modKey}_${displayName.replaceAll(" ", "")}`, mod: modKey });
-                    return { value: layer.rawName, label: displayName };
+                    const { label, urlid } = this.buildLayerChoice(layer, mapName, modKey);
+                    meta.set(layer.rawName, { urlid, mod: modKey });
+                    return { value: layer.rawName, label };
                 });
 
                 return { label: i18next.t(`settings:${modKey}`, { defaultValue: modKey }), choices: modChoices };
@@ -1601,6 +1632,7 @@ export default class SquadCalc {
                 this.openToast("success", "focusMode", "enterToExit");
             });
 
+            this.quickSearch = new SquadQuickSearch(this);
             document.addEventListener("keydown", (event) => this.handleKeydown(event));
 
 
@@ -1915,6 +1947,13 @@ export default class SquadCalc {
 
         const { calc, weapon, settings, factions, servers } = this._dialogs;
         if (weapon.open || calc.open || settings.open || factions.open || servers.open || this.is3DOpen) return;
+
+        if (this.ui == 1 && this.matchesShortcut(event, "quickSearch")) {
+            event.preventDefault();
+            if (this.quickSearch.isOpen) this.quickSearch.close();
+            else this.quickSearch.open();
+            return;
+        }
 
         if (event.target.matches("input, textarea, select")) return;
 

@@ -225,6 +225,14 @@ $hover: rgba(variables.$mainTxtColor, 0.06);
             border-top: 1px solid $line;
         }
     }
+    .settings-xmas {
+        .settings-checkbox span {
+            color: variables.$mainColor;
+            font-family: variables.$logoFont;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+        }
+    }
     .settings-section-title {
         grid-column: 1 / -1; // Full width when the section is a .settings-section-columns grid
         padding: 0; // Cancels the global `dialog h3` padding from dialogs.scss

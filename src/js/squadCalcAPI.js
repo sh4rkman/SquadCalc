@@ -153,6 +153,21 @@ export async function fetchLayersByMap(mapName, mods = []) {
     }
 }
 
+let allLayersPromise = null;
+
+/**
+ * Fetch every map's layer list once (all mods included), shared by every caller
+ * @returns {Promise<Object>} Layers keyed by lowercase map name: { [map]: [{ rawName, shortName, mod }] }
+ */
+export function fetchAllLayers() {
+    allLayersPromise ??= fetch(`${process.env.API_URL}/get/layers/all`, { headers: { "X-App-Version": App.version } })
+        .then((response) => {
+            if (!response.ok) throw new Error("[API] Network response was not ok");
+            return response.json();
+        });
+    return allLayersPromise;
+}
+
 /**
  * xxxxxxxxxxxxxxxxxxxxxx
  * @param {string} mapName - The name of the map to fetch layers data for.

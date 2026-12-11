@@ -1,0 +1,214 @@
+@use "../shared/variables";
+
+$line: rgba(255, 255, 255, 0.08);
+$muted: #ffffffb6;
+
+.quick-search {
+    position: fixed;
+    z-index: 2000;
+    inset: 0;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    padding: 25vh 16px 0;
+    &[hidden] {
+        display: none;
+    }
+    // tint on its own layer: an opacity animation on the box's ancestor kills its backdrop blur in Chromium
+    &::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background: rgba(0, 0, 0, 0.5);
+        animation: quick-search-fade 0.2s ease;
+    }
+    &.closing::before,
+    &.closing .quick-search-box {
+        animation: quick-search-fade-out 0.15s ease forwards;
+    }
+}
+
+.quick-search-box {
+    position: relative;
+    width: min(720px, 100%);
+    overflow: hidden;
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    border-radius: 8px;
+    background: rgba(17, 17, 17, 0.85);
+    animation: quick-search-fade 0.2s ease;
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6);
+}
+
+@keyframes quick-search-fade {
+    from {
+        opacity: 0;
+    }
+    to {
+        opacity: 1;
+    }
+}
+
+@keyframes quick-search-fade-out {
+    to {
+        opacity: 0;
+    }
+}
+
+.quick-search-field {
+    position: relative;
+    display: flex;
+    align-items: center;
+    input {
+        flex: 1;
+        min-width: 0;
+        height: 64px;
+        padding: 0 16px 0 60px;
+        border: 0;
+        background: transparent;
+        color: variables.$mainTxtColor;
+        font-family: variables.$logoFont, sans-serif;
+        font-size: 22px;
+        font-weight: bold;
+        letter-spacing: 0.06em;
+        text-align: left;
+        outline: none;
+        &::placeholder {
+            color: $muted;
+            font-family: variables.$mainFont, sans-serif;
+            font-size: 16px;
+            font-weight: normal;
+            letter-spacing: 0.05em;
+            text-transform: none;
+        }
+        &::-webkit-search-cancel-button {
+            display: none;
+        }
+    }
+}
+
+.quick-search-box.has-results .quick-search-field {
+    border-bottom: 1px solid $line;
+}
+
+.quick-search-icon {
+    position: absolute;
+    top: 50%;
+    left: 22px;
+    width: 22px;
+    height: 22px;
+    color: variables.$mainTxtColor;
+    transform: translateY(-50%);
+    pointer-events: none;
+}
+
+.quick-search-esc {
+    margin-right: 18px;
+    padding: 3px 8px;
+    border: 1px solid $line;
+    border-radius: 4px;
+    color: $muted;
+    font-size: 0.8em;
+    letter-spacing: normal;
+}
+
+.quick-search-results {
+    max-height: calc(75vh - 64px - 24px);
+    padding: 6px;
+    overflow-y: auto;
+    list-style: none;
+    &:empty {
+        display: none;
+    }
+}
+
+.quick-search-group {
+    padding: 12px 16px 4px;
+    color: $muted;
+    font-family: variables.$logoFont, sans-serif;
+    font-size: 12px;
+    letter-spacing: 0.15em;
+    text-align: left;
+    text-transform: uppercase;
+    pointer-events: none;
+    &:not(:first-child) {
+        margin-top: 6px;
+        border-top: 1px solid $line;
+    }
+}
+
+.quick-search-item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 16px;
+    border-radius: 4px;
+    color: #ffffffb6;
+    font-size: 16px;
+    font-weight: bold;
+    letter-spacing: 0.05em;
+    text-align: left;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: background-color 0.15s ease;
+    &.active {
+        background-color: variables.$mainColor;
+        color: variables.$mainTxtColor;
+        .quick-search-tag,
+        .quick-search-type {
+            color: variables.$mainTxtColor;
+        }
+    }
+}
+
+.quick-search-type {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    color: $muted;
+}
+
+.quick-search-name {
+    flex: 1;
+    min-width: 0;
+    font-family: variables.$logoFont, sans-serif;
+    font-size: 18px;
+    letter-spacing: 0.06em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.quick-search-tag {
+    color: $muted;
+    font-size: 0.75em;
+    font-weight: normal;
+}
+
+.quick-search-empty {
+    padding: 16px 20px;
+    color: $muted;
+    font-size: 16px;
+    letter-spacing: 0.05em;
+    text-align: left;
+}
+
+.quick-search-hit {
+    // box-shadow only - Leaflet owns the marker's transform
+    animation: quick-search-pulse 0.7s ease-out 3;
+}
+
+@keyframes quick-search-pulse {
+    from {
+        box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.9);
+    }
+    to {
+        box-shadow: 0 0 0 18px rgba(255, 255, 255, 0);
+    }
+}
