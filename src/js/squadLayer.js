@@ -30,6 +30,12 @@ export default class SquadLayer {
         this.objectives = layerData.objectives;
         this.gamemode = layerData.gamemode;
 
+        // Some modded layers are tagged AAS/Seed/Skirmish but ship RAAS-shaped data (links under lanes/clusters, not points)
+        if (["AAS", "Seed", "Skirmish"].includes(this.gamemode) && !this.capturePoints?.points?.links) {
+            console.debug(`[LAYER] "${this.gamemode}" layer has no capturePoints.points.links, treating as RAAS`);
+            this.gamemode = "RAAS";
+        }
+
         [this.offset_x, this.offset_y] = this.getLayerOffsets(this.layerData.mapTextureCorners);
         this.isVisible = true;
 
@@ -37,7 +43,7 @@ export default class SquadLayer {
         this.path = [];
         this.polyline = new Polyline(this.path, {
             color: "white",
-            opacity: 0.9,
+            opacity: App.userSettings.showFlagsPath ? 0.9 : 0,
             showMeasurements: true,
             measurementOptions: {
                 minPixelDistance: 50,
@@ -45,7 +51,7 @@ export default class SquadLayer {
             }
         }).addTo(this.activeLayerMarkers);
 
-        if (!App.userSettings.showFlagsDistance) this.polyline.hideMeasurements();
+        if (!App.userSettings.showFlagsDistance || !App.userSettings.showFlagsPath) this.polyline.hideMeasurements();
 
         // On randomized layers the chain is drawn as one polyline per run of adjacent
         // confirmed points, so no line crosses a gap the user has not confirmed.
@@ -127,7 +133,7 @@ export default class SquadLayer {
 
         if (process.env.DISABLE_FACTIONS != "true") {
             this.factions = new SquadFactions(this, broadcast);
-            if (App.userSettings.enableFactions) $("#factionsTab, #factionsButton").show();
+            document.querySelectorAll("#factionsTab, #factionsButton").forEach((el) => el.style.display = "block");
         }
 
         // If already zoomed in, reveal capzones/main assets
@@ -261,13 +267,6 @@ export default class SquadLayer {
      * AAS - SEED - Skirmish
      */
     initPredictiveLayer(){
-
-        if (!this.capturePoints?.points?.links) {
-            console.debug(`[LAYER] initPredictiveLayer: missing capturePoints.points.links for gamemode "${this.gamemode}", falling back to initRandomizedLayer`);
-            this.gamemode = "RAAS";
-            this.initRandomizedLayer();
-            return;
-        }
 
         // Set Paths
         Object.values(this.capturePoints.points.links).forEach(link => {
@@ -1339,7 +1338,7 @@ export default class SquadLayer {
     _createPathLine(latlngs) {
         const line = new Polyline(latlngs, {
             color: "white",
-            opacity: this.isVisible ? 0.9 : 0,
+            opacity: this.isVisible && App.userSettings.showFlagsPath ? 0.9 : 0,
             showMeasurements: true,
             measurementOptions: {
                 minPixelDistance: 50,
@@ -1347,7 +1346,7 @@ export default class SquadLayer {
             }
         }).addTo(this.activeLayerMarkers);
 
-        if (!App.userSettings.showFlagsDistance || !this.isVisible) line.hideMeasurements();
+        if (!App.userSettings.showFlagsDistance || !App.userSettings.showFlagsPath || !this.isVisible) line.hideMeasurements();
 
         return line;
     }
@@ -1397,8 +1396,9 @@ export default class SquadLayer {
     _setOpacity(value){
         
         // Polyline opacity
-        this.polyline.setStyle({ opacity: value });
-        this.pathLines.forEach((line) => line.setStyle({ opacity: value }));
+        const pathOpacity = App.userSettings.showFlagsPath ? value : 0;
+        this.polyline.setStyle({ opacity: pathOpacity });
+        this.pathLines.forEach((line) => line.setStyle({ opacity: pathOpacity }));
 
         // Flags opacity
         this.flags.forEach((flag) => {
@@ -1426,13 +1426,33 @@ export default class SquadLayer {
     }
 
 
+    /**
+     * Show or hide the path drawn between confirmed flags, independent of layer visibility.
+     * @param {boolean} val
+     */
+    _setPathVisibility(val) {
+        const opacity = val && this.isVisible ? 0.9 : 0;
+        this.polyline.setStyle({ opacity });
+        this.pathLines.forEach((line) => line.setStyle({ opacity }));
+
+        if (val && this.isVisible && App.userSettings.showFlagsDistance) {
+            const measurementOptions = { minPixelDistance: 50, scaling: this.map.mapToGameScale };
+            this.polyline.showMeasurements(measurementOptions);
+            this.pathLines.forEach((line) => line.showMeasurements(measurementOptions));
+        } else {
+            this.polyline.hideMeasurements();
+            this.pathLines.forEach((line) => line.hideMeasurements());
+        }
+    }
+
+
     toggleVisibility() {
         if (this.isVisible) {
             this._setOpacity(0);
             this.polyline.hideMeasurements();
             this.pathLines.forEach((line) => line.hideMeasurements());
             this.isVisible = false;
-            $(".btn-layer").removeClass("active");
+            document.querySelectorAll(".btn-layer").forEach((el) => el.classList.remove("active"));
             this.hideAllCapzones();
             this.cameraActor?.hide();
             this.setMainZoneOpacity(false);
@@ -1445,12 +1465,12 @@ export default class SquadLayer {
             this.hexs.forEach((hex => { hex.show();}));
             this._setOpacity(1);
             this.setMainZoneOpacity(true);
-            if (App.userSettings.showFlagsDistance) {
+            if (App.userSettings.showFlagsDistance && App.userSettings.showFlagsPath) {
                 const measurementOptions = { minPixelDistance: 50, scaling: this.map.mapToGameScale };
                 this.polyline.showMeasurements(measurementOptions);
                 this.pathLines.forEach((line) => line.showMeasurements(measurementOptions));
             }
-            $(".btn-layer").addClass("active");
+            document.querySelectorAll(".btn-layer").forEach((el) => el.classList.add("active"));
             this.isVisible = true;
 
             if (this.map.getZoom() > this.map.detailedZoomThreshold) {
@@ -1484,8 +1504,11 @@ export default class SquadLayer {
         this.phaseNumber.removeFrom(this.map).clearLayers();
         this.phaseAeras.removeFrom(this.map).clearLayers();
         if (this.factions) this.factions.unpinUnit();
-        $(".btn-layer").removeClass("active").hide();
-        $(".btn-layer-info").hide();
+        document.querySelectorAll(".btn-layer").forEach((el) => {
+            el.classList.remove("active");
+            el.style.display = "none";
+        });
+        document.querySelectorAll(".btn-layer-info").forEach((el) => el.style.display = "none");
         this.spawnGroups = [];
         this.vehicleSpawners = [];
         this.hexs = [];

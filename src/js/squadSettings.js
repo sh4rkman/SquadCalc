@@ -1,7 +1,4 @@
-import { animateCSS } from "./animations.js";
-import SquadFactions from "./squadFactions.js";
-import packageInfo from "../../package.json";
-
+import { initWebSocket, stopWebSocket } from "./smcConnector.js";
 
 /**
  * Centralized settings management for SquadCalc.
@@ -20,22 +17,25 @@ export default class SquadSettings {
         this.app = app;
         this.definitions = this.getCheckboxDefinitions();
         this.sliderDefinitions = this.getSliderDefinitions();
+        this.segmentedDefinitions = this.getSegmentedDefinitions();
     }
 
     /**
      * Initialize all settings - call after DOM is ready
      */
     init() {
+        document.getElementById("squadGuessrLogo").src = "/img/logos/squadguessr.webp";
+        document.getElementById("squadBuildLogo").src = "/img/logos/squadbuild.webp";
         this.loadCheckboxes();
         this.loadSliders();
+        this.loadSegmented();
         this.bindCheckboxes();
         this.bindSliders();
-        this.bindLabelClicks();
+        this.bindSegmented();
         this.loadButtonToggles();
         this.bindButtonToggles();
         this.bindMenuButtons();
         this.applyInitialState();
-        $("#appVersion").text(`SquadCalc v${packageInfo.version}`);
     }
 
 
@@ -49,7 +49,7 @@ export default class SquadSettings {
             keypadUnderCursor: {
                 key: "settings-keypad-cursor",
                 default: false,
-                selector: "#keypadUnderCursorSetting",
+                selector: "#settingsKeypadUnderCursor",
                 requiresMouse: true,
                 onChange: (val) => {
                     if (val) {
@@ -60,13 +60,22 @@ export default class SquadSettings {
                     }
                 }
             },
+            xmasTheme: {
+                key: "settings-xmas-theme",
+                default: true,
+                selector: "#settingsXmasTheme",
+                onChange: (val) => {
+                    if (val) this.app.xmas.enable();
+                    else this.app.xmas.disable();
+                }
+            },
             cursor: {
                 key: "settings-cursor",
                 default: false,
-                selector: "#cursorChoiceSettings",
+                selector: "#settingsClassicCursor",
                 requiresMouse: true,
                 onChange: () => {
-                    $("body").toggleClass("map-crosshair", !this.cursor);
+                    document.body.classList.toggle("map-crosshair", !this.cursor);
                 }
             },
 
@@ -74,170 +83,141 @@ export default class SquadSettings {
             weaponDrag: {
                 key: "settings-weapon-drag",
                 default: true,
-                selector: "#weaponDragSetting"
+                selector: "#settingsWeaponDrag"
             },
             targetDrag: {
                 key: "settings-target-drag",
                 default: true,
-                selector: "#targetDragSetting"
+                selector: "#settingsTargetDrag"
             },
             spreadRadius: {
                 key: "settings-spread-radius",
                 default: true,
-                selector: "#spreadRadiusSetting",
+                selector: "#settingsSpreadRadius",
                 onChange: () => this.app.minimap.updateTargetsSpreads()
             },
             damageRadius: {
                 key: "settings-damage-radius",
                 default: true,
-                selector: "#damageRadiusSetting",
+                selector: "#settingsDamageRadius",
                 onChange: () => this.app.minimap.updateTargetsSpreads()
             },
             targetGrid: {
                 key: "settings-target-grid",
                 default: false,
-                selector: "#targetGridSetting",
+                selector: "#settingsTargetGrid",
                 onChange: () => this.app.minimap.updateTargets()
             },
             lineToTarget: {
                 key: "settings-line-to-target",
                 default: false,
-                selector: "#lineToTargetSetting",
+                selector: "#settingsLineToTarget",
                 onChange: () => this.app.minimap.updateTargets()
-            },
-            targetAnimation: {
-                key: "settings-target-animation",
-                default: true,
-                selector: "#targetAnimationSettings",
-                onChange: () => {
-                    this.app.minimap.activeTargetsMarkers.eachLayer((target) => {
-                        target.updateCalcPopUps();
-                        target.updateIcon();
-                    });
-                }
             },
             realMaxRange: {
                 key: "settings-real-max-range",
                 default: false,
-                selector: "#realMaxRangeSettings",
+                selector: "#settingsRealMaxRange",
                 onChange: () => this.app.minimap.updateWeapons()
+            },
+            smo: {
+                key: "settings-smo",
+                default: false,
+                selector: "#settingsSMO",
+                onChange: (value) => value ? initWebSocket() : stopWebSocket()
             },
             // Calculation Display
             lowAndHigh: {
                 key: "settings-low-high",
                 default: false,
-                selector: "#lowAndHighSetting",
+                selector: "#settingsLowAndHigh",
                 onChange: () => this.app.minimap.updateTargets()
             },
             lastDigits: {
                 key: "settings-last-digits",
                 default: false,
-                selector: "#lastDigitsSetting",
+                selector: "#settingsLastDigits",
                 onChange: () => this.app.minimap.updateTargets()
             },
             showBearing: {
                 key: "settings-show-bearing",
                 default: true,
-                selector: "#bearingSetting",
+                selector: "#settingsBearing",
                 onChange: () => this.app.minimap.updateTargets()
             },
             showDistance: {
                 key: "settings-show-distance",
                 default: false,
-                selector: "#distanceSetting",
+                selector: "#settingsDistance",
                 onChange: () => this.app.minimap.updateTargets()
             },
             showTimeOfFlight: {
                 key: "settings-show-timeofflight",
                 default: false,
-                selector: "#timeOfFlightSetting",
+                selector: "#settingsTimeOfFlight",
                 onChange: () => this.app.minimap.updateTargets()
             },
             showHeight: {
                 key: "settings-show-height",
                 default: false,
-                selector: "#heightSetting",
+                selector: "#settingsHeightDiff",
                 onChange: () => this.app.minimap.updateTargets()
             },
             copyTarget: {
                 key: "settings-copy-target",
                 default: false,
-                selector: "#targetCopySetting"
+                selector: "#settingsTargetCopy"
             },
 
 
             // Factions & Layer
-            enableFactions: {
-                key: "settings-enable-factions",
-                default: true,
-                selector: "#enableFactionsSettings",
-                controls: ["#hideLowRespawnSettings", "#disableSoundsSettings", "#defaultFactionsSettings", "#minimizeFactionBarSettings"],
-                onChange: (val) => {
-                    if (!val) {
-                        $("#factionsTab, #factionsButton").hide();
-                        $("#hideLowRespawnSettings").prop("disabled", true);
-                        $("#disableSoundsSettings").prop("disabled", true);
-                        $("#defaultFactionsSettings").prop("disabled", true);
-                        $("#minimizeFactionBarSettings").prop("disabled", true);
-                    } else {
-                        $("#hideLowRespawnSettings").prop("disabled", false);
-                        $("#disableSoundsSettings").prop("disabled", false);
-                        $("#defaultFactionsSettings").prop("disabled", false);
-                        $("#minimizeFactionBarSettings").prop("disabled", false);
-                        if (this.app.minimap.layer) {
-                            this.app.minimap.layer.factions = new SquadFactions(this.app.minimap.layer);
-                            $("#factionsTab, #factionsButton").show();
-                        }
-                    }
-                }
-            },
             defaultFactions: {
                 key: "settings-default-factions",
                 default: true,
-                selector: "#defaultFactionsSettings"
+                selector: "#settingsDefaultFactions"
             },
             disableSounds: {
                 key: "settings-disable-sounds",
                 default: false,
-                selector: "#disableSoundsSettings"
+                selector: "#settingsDisableSounds"
             },
             minimizeFactionBar: {
                 key: "settings-minimize-factionbar",
                 default: false,
-                selector: "#minimizeFactionBarSettings",
+                selector: "#settingsMinimizeFactionBar",
                 onLoad: (val) => {
-                    $("#factionsButton").toggleClass("collapsed", val);
+                    document.getElementById("factionsButton").classList.toggle("collapsed", val);
                 },
                 onChange: (val) => {
-                    $("#factionsButton").toggleClass("collapsed", val);
+                    document.getElementById("factionsButton").classList.toggle("collapsed", val);
                 }
             },
             hideLowRespawn: {
                 key: "settings-hide-lowrespawn",
                 default: true,
-                selector: "#hideLowRespawnSettings",
+                selector: "#settingsHideLowRespawn",
                 onChange: () => {
-                    if ($(".btn-pin.active").length === 0) return;
+                    const activePinBtn = document.querySelector(".btn-pin.active");
+                    if (!activePinBtn) return;
 
                     // Clear all pinned vehicles & remove timers
-                    $("#pinnedVehiclesTab .pinnedVehicles").each(function() {
-                        const $vehicleDiv = $(this);
-                        const timerId = $vehicleDiv.data("timerId");
+                    document.querySelectorAll("#pinnedVehiclesTab .pinnedVehicles").forEach((vehicleDiv) => {
+                        const timerId = vehicleDiv.dataset.timerId;
                         if (timerId) clearInterval(timerId);
-                        $vehicleDiv.removeClass("active");
-                        $vehicleDiv.removeData("timerId");
+                        vehicleDiv.classList.remove("active");
+                        delete vehicleDiv.dataset.timerId;
                     });
-                    $("#pinnedVehiclesTab").empty();
+                    document.getElementById("pinnedVehiclesTab").replaceChildren();
 
                     let factionData, country, faction;
-                    if ($(".btn-pin.active")[0]?.id === "team1PinButton") {
+                    if (activePinBtn.id === "team1PinButton") {
                         factionData = this.app.minimap.layer.layerData.units.team1Units;
-                        country = $(".dropbtn8").val();
-                        faction = $(".dropbtn9").val();
+                        country = document.querySelector(".dropbtn8").value;
+                        faction = document.querySelector(".dropbtn9").value;
                     } else {
                         factionData = this.app.minimap.layer.layerData.units.team2Units;
-                        country = $(".dropbtn10").val();
-                        faction = $(".dropbtn11").val();
+                        country = document.querySelector(".dropbtn10").value;
+                        faction = document.querySelector(".dropbtn11").value;
                     }
                     this.app.minimap.layer.factions.pinUnit(factionData, country, faction);
                 }
@@ -245,7 +225,7 @@ export default class SquadSettings {
             showRespawnCam: {
                 key: "settings-show-respawn-cam",
                 default: true,
-                selector: "#respawnCamSettings",
+                selector: "#settingsRespawnCam",
                 onChange: (val) => {
                     if (val) {
                         this.app.minimap.layer.cameraActor?.show();
@@ -257,12 +237,12 @@ export default class SquadSettings {
             revealLayerOnHover: {
                 key: "settings-reveal-onHover",
                 default: true,
-                selector: "#revealLayerOnHoverSettings"
+                selector: "#settingsRevealLayerOnHover"
             },
             capZoneOnHover: {
                 key: "settings-capZone-onHover",
                 default: false,
-                selector: "#capZoneOnHoverSettings",
+                selector: "#settingsCapZoneOnHover",
                 onChange: (val) => {
                     if (!this.app.minimap.layer) return;
                     if (this.app.minimap.getZoom() <= this.app.minimap.detailedZoomThreshold) return;
@@ -276,23 +256,10 @@ export default class SquadSettings {
 
 
             // Flags & Zones
-            circlesFlags: {
-                key: "settings-circles-flags",
-                default: true,
-                selector: "#circlesFlagsSettings",
-                onChange: () => {
-                    if (this.app.minimap.layer) {
-                        this.app.minimap.layer.flags.forEach(flag => flag.update());
-                        if (!this.app.minimap.layer.isVisible) {
-                            this.app.minimap.layer.toggleVisibility();
-                        }
-                    }
-                }
-            },
             showNextFlagsPercentages: {
                 key: "settings-show-next-flags-percentages",
                 default: true,
-                selector: "#showNextFlagPercentageSettings",
+                selector: "#settingsShowNextFlagPercentage",
                 onChange: (val) => {
                     if (this.app.minimap.layer) {
                         if (val) {
@@ -307,10 +274,18 @@ export default class SquadSettings {
                     }
                 }
             },
+            showFlagsPath: {
+                key: "settings-show-flags-path",
+                default: true,
+                selector: "#settingsShowFlagsPath",
+                onChange: (val) => {
+                    if (this.app.minimap.layer) this.app.minimap.layer._setPathVisibility(val);
+                }
+            },
             showFlagsDistance: {
                 key: "settings-show-flags-distance",
                 default: true,
-                selector: "#showFlagsDistanceSettings",
+                selector: "#settingsShowFlagsDistance",
                 onChange: (val) => {
                     if (this.app.minimap.layer) {
                         if (val) {
@@ -327,7 +302,7 @@ export default class SquadSettings {
             showMapBorders: {
                 key: "settings-show-map-borders",
                 default: true,
-                selector: "#showMapBordersSettings",
+                selector: "#settingsShowMapBorders",
                 onChange: (val) => {
                     if (this.app.minimap.layer.borders) {
                         this.app.minimap.layer.borders.setStyle({
@@ -340,7 +315,7 @@ export default class SquadSettings {
             showMainZones: {
                 key: "settings-show-mainzones",
                 default: true,
-                selector: "#showMainZonesSettings",
+                selector: "#settingsShowMainZones",
                 onChange: (val) => {
                     this.app.minimap.layer.mainZones.rectangles.forEach((rectangle) => {
                         rectangle.setStyle({
@@ -353,7 +328,7 @@ export default class SquadSettings {
             showMainAssets: {
                 key: "settings-show-mainassets",
                 default: true,
-                selector: "#showMainAssetsSettings",
+                selector: "#settingsShowMainAssets",
                 onChange: (val) => {
                     if (this.app.minimap.getZoom() > this.app.minimap.detailedZoomThreshold) {
                         this.app.minimap.layer.mainZones.assets.forEach(asset => {
@@ -377,20 +352,85 @@ export default class SquadSettings {
             smoothMap: {
                 key: "settings-smooth-map",
                 default: false,
-                selector: "#mapAnimationSettings"
+                selector: "#settingsMapAnimation"
             },
             contextMenu: {
                 key: "settings-contextmenu",
                 default: true,
-                selector: "#contextMenuSettings"
+                selector: null  // Not exposed in the settings dialog anymore, keeps its stored value
             },
             highQualityImages: {
                 key: "settings-highquality-images",
                 default: false,
                 selector: null,  // Uses button, not checkbox
                 onLoad: (val) => {
-                    if (val) $(".btn-hd").addClass("active");
+                    if (val) document.querySelector(".btn-hd").classList.add("active");
                 }
+            },
+
+
+            // 3D Mode - mirrors the in-3D-view overlay card's own toggles (same
+            // localStorage keys as Squad3DSimulation's STORAGE_KEYS); setToggle()
+            // there applies the change live and keeps that card's checkbox in sync.
+            threeDCapzones: {
+                key: "settings-3d-capzones",
+                default: true,
+                selector: "#settings3dCapzones",
+                onChange: (val) => this.app.simulation3D.setToggle("capzonesVisible", val)
+            },
+            threeDMinimap: {
+                key: "settings-3d-minimap",
+                default: true,
+                selector: "#settings3dMinimap",
+                onChange: (val) => this.app.simulation3D.setToggle("minimapVisible", val)
+            },
+            threeDPath: {
+                key: "settings-3d-path",
+                default: true,
+                selector: "#settings3dPath",
+                onChange: (val) => this.app.simulation3D.setToggle("pathVisible", val)
+            },
+            threeDArcs: {
+                key: "settings-3d-arcs",
+                default: true,
+                selector: "#settings3dArcs",
+                onChange: (val) => this.app.simulation3D.setToggle("arcsVisible", val)
+            },
+            threeDMarkers: {
+                key: "settings-3d-markers",
+                default: true,
+                selector: "#settings3dMarkers",
+                onChange: (val) => this.app.simulation3D.setToggle("markersVisible", val)
+            },
+            threeDTrees: {
+                key: "settings-3d-trees",
+                default: true,
+                selector: "#settings3dTrees",
+                onChange: (val) => this.app.simulation3D.setToggle("treesVisible", val)
+            },
+            threeDProps: {
+                key: "settings-3d-props",
+                default: true,
+                selector: "#settings3dProps",
+                onChange: (val) => this.app.simulation3D.setToggle("propsVisible", val)
+            },
+            threeDCrosshair: {
+                key: "settings-3d-crosshair",
+                default: true,
+                selector: "#settings3dCrosshair",
+                onChange: (val) => this.app.simulation3D.setToggle("crosshairVisible", val)
+            },
+            threeDFps: {
+                key: "settings-3d-fps",
+                default: true,
+                selector: "#settings3dFps",
+                onChange: (val) => this.app.simulation3D.setToggle("fpsVisible", val)
+            },
+            threeDControls: {
+                key: "settings-3d-controls",
+                default: true,
+                selector: "#settings3dControls",
+                onChange: (val) => this.app.simulation3D.setToggle("controlsVisible", val)
             }
         };
     }
@@ -398,32 +438,20 @@ export default class SquadSettings {
 
     /**
      * Slider setting definitions
-     * Values must match HTML input attributes
+     * Range (min/max/step) lives on the <input type="range"> in settings.html
      */
     getSliderDefinitions() {
         return {
             fontSize: {
                 key: "settings-font-size",
-                min: 0.5,
                 default: 3,
-                max: 1.5,
-                selector: "#fontSlider",
-                ticksSelector: "#fontTicks",
-                tickValues: [0.5, 1, 1.5],
-                defaultTickIndex: 1,
-                formatTick: (val) => `${val * 100}%`,
+                selector: "#settingsFontSize",
                 onChange: () => this.app.changeFontSize()
             },
             markerSize: {
                 key: "settings-marker-size",
-                min: 0.5,
                 default: 3,
-                max: 1.5,
-                selector: "#markerSlider",
-                ticksSelector: "#markerTicks",
-                tickValues: [0.5, 1, 1.5],
-                defaultTickIndex: 1,
-                formatTick: (val) => `${val * 100}%`,
+                selector: "#settingsMarkerSize",
                 onChange: () => {
                     this.app.minimap.activeMarkers.eachLayer((marker) => { marker.updateIconSize(); });
                     this.app.minimap.activeTargetsMarkers.eachLayer((target) => { target.updateIcon(); });
@@ -432,28 +460,16 @@ export default class SquadSettings {
             },
             gridOpacity: {
                 key: "settings-grid-opacity",
-                min: 0,
                 default: 0.8,
-                max: 1,
-                selector: "#gridSlider",
-                ticksSelector: "#gridTicks",
-                tickValues: [0, 0.8, 1],
-                defaultTickIndex: 1,
-                formatTick: (val) => `${val * 100}%`,
+                selector: "#settingsGridOpacity",
                 onChange: () => {
                     this.app.minimap.grid.setOpacity(this.gridOpacity);
                 }
             },
             zoomSensitivity: {
                 key: "settings-zoom-sensitivity",
-                min: 0.5,
                 default: 2,
-                max: 1.5,
-                selector: "#zoomSlider",
-                ticksSelector: "#zoomTicks",
-                tickValues: [0.5, 1, 1.5],
-                defaultTickIndex: 1,
-                formatTick: (val) => `${val * 100}%`,
+                selector: "#settingsZoomSensitivity",
                 onChange: () => {
                     this.app.minimap.options.smoothSensitivity = this.zoomSensitivity;
                     this.app.minimap.options.wheelPxPerZoomLevel = 120 / this.zoomSensitivity;
@@ -461,27 +477,50 @@ export default class SquadSettings {
             },
             brightness: {
                 key: "settings-brightness",
-                min: 0.5,
                 default: 1,
-                max: 1.5,
-                selector: "#brightnessSlider",
-                ticksSelector: "#brightnessTicks",
-                tickValues: [0.5, 1, 1.5],
-                defaultTickIndex: 1,
-                formatTick: (val) => `${val * 100}%`,
+                selector: "#settingsBrightness",
                 onChange: () => this.applyMapFilter()
             },
             contrast: {
                 key: "settings-contrast",
-                min: 0.5,
                 default: 1,
-                max: 1.5,
-                selector: "#contrastSlider",
-                ticksSelector: "#contrastTicks",
-                tickValues: [0.5, 1, 1.5],
-                defaultTickIndex: 1,
-                formatTick: (val) => `${val * 100}%`,
+                selector: "#settingsContrast",
                 onChange: () => this.applyMapFilter()
+            }
+        };
+    }
+
+
+    /**
+     * Segmented-control setting definitions (2+ mutually exclusive buttons,
+     * value stored as the clicked button's data-value) - same boolean storage
+     * (0/1 in localStorage) as a checkbox, just a different widget
+     */
+    getSegmentedDefinitions() {
+        return {
+            circlesFlags: {
+                key: "settings-circles-flags",
+                default: true,
+                selector: "#settingsCirclesFlags",
+                onChange: () => {
+                    if (this.app.minimap.layer) {
+                        this.app.minimap.layer.flags.forEach(flag => flag.update());
+                        if (!this.app.minimap.layer.isVisible) {
+                            this.app.minimap.layer.toggleVisibility();
+                        }
+                    }
+                }
+            },
+            targetAnimation: {
+                key: "settings-target-animation",
+                default: true,
+                selector: "#settingsTargetAnimation",
+                onChange: () => {
+                    this.app.minimap.activeTargetsMarkers.eachLayer((target) => {
+                        target.updateCalcPopUps();
+                        target.updateIcon();
+                    });
+                }
             }
         };
     }
@@ -495,8 +534,10 @@ export default class SquadSettings {
             // Handle mouse-dependent settings
             if (def.requiresMouse && !this.app.hasMouse) {
                 this[name] = false;
-                if (def.selector) {
-                    $(def.selector).prop("disabled", true).prop("checked", false);
+                const el = def.selector && document.querySelector(def.selector);
+                if (el) {
+                    el.disabled = true;
+                    el.checked = false;
                 }
                 return;
             }
@@ -510,8 +551,9 @@ export default class SquadSettings {
             }
 
             // Update checkbox state
-            if (def.selector) {
-                $(def.selector).prop("checked", this[name]);
+            const checkboxEl = def.selector && document.querySelector(def.selector);
+            if (checkboxEl) {
+                checkboxEl.checked = this[name];
             }
 
             // Call onLoad if defined
@@ -541,33 +583,8 @@ export default class SquadSettings {
                 slider.value = this[name];
             }
 
-            // Create tick marks
-            this.createSliderTicks(def);
         });
     }
-
-    /**
-     * Create tick marks for a slider
-     */
-    createSliderTicks(def) {
-        const ticks = document.getElementById(def.ticksSelector.replace("#", ""));
-        if (!ticks) return;
-
-        def.tickValues.forEach((val, index) => {
-            const tick = document.createElement("div");
-            tick.className = "tick";
-            tick.setAttribute("data-value", def.formatTick(val));
-            
-            const percent = ((val - def.min) / (def.max - def.min)) * 100;
-            tick.style.left = percent + "%";
-            
-            if (index === def.defaultTickIndex) {
-                tick.classList.add("default-tick");
-            }
-            ticks.appendChild(tick);
-        });
-    }
-
 
     /**
      * Bind change events to all checkboxes
@@ -575,10 +592,11 @@ export default class SquadSettings {
     bindCheckboxes() {
         Object.entries(this.definitions).forEach(([name, def]) => {
             if (!def.selector) return;
+            const el = document.querySelector(def.selector);
+            if (!el) return;
 
-            $(def.selector).on("change", () => {
-                const val = $(def.selector).is(":checked");
-                this.set(name, val);
+            el.addEventListener("change", () => {
+                this.set(name, el.checked);
             });
         });
     }
@@ -602,17 +620,47 @@ export default class SquadSettings {
     }
 
     /**
-     * Bind click events to setting labels for toggle behavior
+     * Load all segmented-control settings from localStorage
      */
-    bindLabelClicks() {
-        $(".toggleCheckbox").on("click", function() {
-            const checkbox = $(this).closest("tr").find("input[type='checkbox']");
-            if (checkbox.prop("disabled")) return;
-            checkbox.prop("checked", !checkbox.prop("checked")).trigger("change");
-            animateCSS($(this).closest("td"), "headShake");
+    loadSegmented() {
+        Object.entries(this.segmentedDefinitions).forEach(([name, def]) => {
+            const stored = localStorage.getItem(def.key);
+            if (stored === null || isNaN(stored) || stored === "") {
+                localStorage.setItem(def.key, def.default ? 1 : 0);
+                this[name] = def.default;
+            } else {
+                this[name] = stored === "1" || stored === "true";
+            }
+
+            const container = def.selector && document.querySelector(def.selector);
+            if (!container) return;
+            container.querySelectorAll(".settings-segment").forEach((btn) => {
+                btn.classList.toggle("active", (btn.dataset.value === "1") === this[name]);
+            });
         });
     }
 
+    /**
+     * Bind click events to all segmented controls
+     */
+    bindSegmented() {
+        Object.entries(this.segmentedDefinitions).forEach(([name, def]) => {
+            const container = def.selector && document.querySelector(def.selector);
+            if (!container) return;
+
+            container.addEventListener("click", (event) => {
+                const btn = event.target.closest(".settings-segment");
+                if (!btn) return;
+                const value = btn.dataset.value === "1";
+                if (value === this[name]) return;
+
+                container.querySelectorAll(".settings-segment").forEach((el) => {
+                    el.classList.toggle("active", el === btn);
+                });
+                this.set(name, value);
+            });
+        });
+    }
 
     /**
      * Apply initial state after loading (e.g., CSS filters, cursor, map mode)
@@ -622,11 +670,12 @@ export default class SquadSettings {
         const currentUrl = new URL(window.location);
         const mapMode = currentUrl.searchParams.get("type");
 
-        if ($(".btn-" + mapMode).length) {
-            $(".btn-" + mapMode).addClass("active");
+        const mapModeButton = document.querySelector(".btn-" + mapMode);
+        if (mapModeButton) {
+            mapModeButton.classList.add("active");
         } else {
             // Default to basemap button
-            $(".btn-basemap").addClass("active");
+            document.querySelector(".btn-basemap").classList.add("active");
             this.app.updateUrlParams({type: null});
         }
 
@@ -634,23 +683,20 @@ export default class SquadSettings {
         this.applyMapFilter();
 
         // Apply cursor setting
-        $("body").toggleClass("map-crosshair", !this.cursor);
-
-        // Handle faction-dependent settings
-        if (!this.enableFactions) {
-            $("#hideLowRespawnSettings").prop("disabled", true);
-            $("#disableSoundsSettings").prop("disabled", true);
-            $("#defaultFactionsSettings").prop("disabled", true);
-            $("#minimizeFactionBarSettings").prop("disabled", true);
-        }
+        document.body.classList.toggle("map-crosshair", !this.cursor);
 
         // Hide factions if disabled via environment
         if (process.env.DISABLE_FACTIONS === "true") {
-            $(".factionSettings").hide();
+            document.querySelectorAll(".factionSettings").forEach((el) => el.style.display = "none");
+        }
+
+        // Hide SquadMortarOverlay connector setting if disabled via environment
+        if (process.env.SMO_WEBSOCKET !== "true") {
+            document.querySelectorAll(".smoSettings").forEach((el) => el.style.display = "none");
         }
 
         // Load target image
-        $("#targetImg").attr("src", "/img/target.webp");
+        document.getElementById("targetImg").setAttribute("src", "/img/target.webp");
     }
 
     /**
@@ -659,7 +705,7 @@ export default class SquadSettings {
     applyMapFilter() {
         const brightness = this.brightness * 100;
         const contrast = this.contrast * 100;
-        $("#map").css("filter", `brightness(${brightness}%) contrast(${contrast}%)`);
+        document.getElementById("map").style.filter = `brightness(${brightness}%) contrast(${contrast}%)`;
     }
 
     getButtonToggleDefinitions() {
@@ -683,39 +729,38 @@ export default class SquadSettings {
     _updateSharedContainer(containerSelector) {
         if (!containerSelector) return;
         const defs = this.getButtonToggleDefinitions().filter(d => d.sharedContainer === containerSelector);
-        const anyVisible = defs.some(d => !$(d.buttons).data("placeholder"));
-        $(containerSelector).toggle(anyVisible);
+        const anyVisible = defs.some(d => !document.querySelector(d.buttons)._placeholder);
+        document.querySelector(containerSelector).style.display = anyVisible ? "" : "none";
     }
 
     _updateDotsButton() {
         const anyDemoted = this.getButtonToggleDefinitions().some(d =>
-            $(d.buttons).data("placeholder")
+            document.querySelector(d.buttons)._placeholder
         );
-        $("#mapBtnTools").toggle(anyDemoted);
+        document.getElementById("mapBtnTools").style.display = anyDemoted ? "" : "none";
     }
 
     _moveButtonsToMenu(def) {
-        const $dotsGroup = $("#mapBtnTools .btnLayersGroup");
-        $(def.buttons).each((_, el) => {
-            const $el = $(el);
-            const $placeholder = $("<span class=\"btn-placeholder\"></span>");
-            $el.before($placeholder);
-            $el.data("placeholder", $placeholder);
-            $dotsGroup.append($el);
+        const dotsGroup = document.querySelector("#mapBtnTools .btnLayersGroup");
+        document.querySelectorAll(def.buttons).forEach((el) => {
+            const placeholder = document.createElement("span");
+            placeholder.className = "btn-placeholder";
+            el.before(placeholder);
+            el._placeholder = placeholder;
+            dotsGroup.appendChild(el);
         });
         this._updateSharedContainer(def.sharedContainer);
         this._updateDotsButton();
     }
 
     _restoreButtons(def) {
-        $(def.buttons).each((_, el) => {
-            const $el = $(el);
-            const $placeholder = $el.data("placeholder");
-            if ($placeholder && $placeholder.length) {
-                $placeholder.before($el);
-                $placeholder.remove();
+        document.querySelectorAll(def.buttons).forEach((el) => {
+            const placeholder = el._placeholder;
+            if (placeholder) {
+                placeholder.before(el);
+                placeholder.remove();
             }
-            $el.removeData("placeholder");
+            delete el._placeholder;
         });
         this._updateSharedContainer(def.sharedContainer);
         this._updateDotsButton();
@@ -726,20 +771,19 @@ export default class SquadSettings {
             const stored = localStorage.getItem(def.key);
             const val = stored === null ? def.default : stored === "1";
             if (!val) this._moveButtonsToMenu(def);
-            $(`.mapBtnToggle[data-key="${def.key}"]`).toggleClass("active", val);
+            document.querySelector(`#settingsDialog input[data-toolbar-key="${def.key}"]`).checked = val;
         });
         this._updateDotsButton();
     }
 
     bindButtonToggles() {
-        $(".mapBtnToggle").on("click", (e) => {
-            const btn = $(e.currentTarget);
-            const key = btn.data("key");
+        document.getElementById("settingsDialog").addEventListener("change", (e) => {
+            if (!e.target.matches("input[data-toolbar-key]")) return;
+            const key = e.target.dataset.toolbarKey;
             const def = this.getButtonToggleDefinitions().find(d => d.key === key);
             if (!def) return;
 
-            const newVal = !btn.hasClass("active");
-            btn.toggleClass("active", newVal);
+            const newVal = e.target.checked;
             localStorage.setItem(key, newVal ? 1 : 0);
 
             if (newVal) {
@@ -754,7 +798,8 @@ export default class SquadSettings {
      * Bind settings button event (switch to map mode from legacy)
      */
     bindMenuButtons() {
-        $(document).on("click", ".returnBtn", (event) => {
+        document.addEventListener("click", (event) => {
+            if (!event.target.closest(".returnBtn")) return;
             event.preventDefault();
             this.app.switchUI();
         });
@@ -766,7 +811,7 @@ export default class SquadSettings {
      * @param {*} value - New value
      */
     set(name, value) {
-        const def = this.definitions[name] || this.sliderDefinitions[name];
+        const def = this.definitions[name] || this.sliderDefinitions[name] || this.segmentedDefinitions[name];
         if (!def) {
             console.warn(`Unknown setting: ${name}`);
             return;

@@ -4,23 +4,43 @@ import { MODS } from "../data/mods.js";
 import { squadMinimap } from "./squadMinimap.js";
 import { Weapon } from "./squadWeapons.js";
 import { animateCSS, animateCalc } from "./animations.js";
+import { triggerChange } from "./domUtils.js";
 import { loadLanguage } from "./localization.js";
 import { tooltip_save, createSessionTooltips, leaveSessionTooltips } from "./tooltips.js";
-import { checkApiHealth, fetchLayersByMap, fetchLayerByName } from "./squadCalcAPI.js";
+import { checkApiHealth, fetchAllLayers, fetchLayersByMap, fetchLayerByName } from "./squadCalcAPI.js";
 import { initWebSocket } from "./smcConnector.js";
 import { LatLng } from "leaflet";
 import SquadServersBrowser from "./squadServersBrowser.js";
 import SquadSession from "./squadSession.js";
 import SquadFiringSolution from "./squadFiringSolution.js";
 import SquadSettings from "./squadSettings.js";
+import SquadXmas from "./squadXmas.js";
+import SquadQuickSearch from "./squadQuickSearch.js";
 import packageInfo from "../../package.json";
 import { marked, Renderer } from "marked";
+import Choices from "choices.js";
 
 const changelogRenderer = new Renderer();
 changelogRenderer.link = ({ href, title, text }) => {
     const titleAttr = title ? ` title="${title}"` : "";
     return `<a href="${href}"${titleAttr} target="_blank" rel="noopener noreferrer">${text}</a>`;
 };
+
+function fadeOut(el, duration, callback) {
+    const start = parseFloat(getComputedStyle(el).opacity) || 1;
+    const startTime = performance.now();
+    function step(now) {
+        const progress = Math.min((now - startTime) / duration, 1);
+        el.style.opacity = start * (1 - progress);
+        if (progress < 1) {
+            requestAnimationFrame(step);
+        } else {
+            el.style.display = "none";
+            callback?.();
+        }
+    }
+    requestAnimationFrame(step);
+}
 import i18next from "i18next";
 import SquadLayer from "./squadLayer.js";
 import Squad3DSimulation, { decodeShareToken } from "./squad3DSimulation.js";
@@ -43,6 +63,7 @@ export default class SquadCalc {
             clearTargets:     { key: "Delete",  ctrl: false, alt: false, shift: false },
             deleteLastTarget: { key: "z",       ctrl: true,  alt: false, shift: false },
             saveMap:          { key: "s",       ctrl: true,  alt: false, shift: false },
+            quickSearch:      { key: "f",       ctrl: true,  alt: false, shift: false },
         };
     }
 
@@ -54,6 +75,7 @@ export default class SquadCalc {
             { id: "clearTargets",     i18nKey: "settings:clearTargets"      },
             { id: "deleteLastTarget", i18nKey: "settings:deleteLastTarget"  },
             { id: "saveMap",          i18nKey: "settings:saveMap"           },
+            { id: "quickSearch",      i18nKey: "settings:quickSearch"       },
         ];
     }
 
@@ -66,27 +88,30 @@ export default class SquadCalc {
         this.gravity = options.gravity;
         this.debug = options.debug;
         this.userSettings = new SquadSettings(this);
+        this.xmas = new SquadXmas(this);
         this.shortcuts = this.loadShortcuts();
         this.activeWeapon = "";
         this.hasMouse = matchMedia("(pointer:fine)").matches;
-        this.MAP_SELECTOR = $(".dropbtn");
-        this.WEAPON_SELECTOR = $(".dropbtn2");
-        this.SHELL_SELECTOR = $(".dropbtn3");
-        this.LAYER_SELECTOR = $(".dropbtn5");
-        this.SERVER_SELECTOR = $(".dropbtn6");
-        this.FACTION1_SELECTOR = $(".dropbtn8");
-        this.FACTION2_SELECTOR = $(".dropbtn10");
-        this.UNIT1_SELECTOR = $(".dropbtn9");
-        this.UNIT2_SELECTOR = $(".dropbtn11");
+        this.MAP_SELECTOR = document.querySelector(".dropbtn");
+        this.WEAPON_SELECTOR = document.querySelector(".dropbtn2");
+        this.SHELL_SELECTOR = document.querySelector(".dropbtn3");
+        this.LAYER_SELECTOR = document.querySelector(".dropbtn5");
+        this.SERVER_SELECTOR = document.querySelector(".dropbtn6");
+        this.FACTION1_SELECTOR = document.querySelector(".dropbtn8");
+        this.FACTION2_SELECTOR = document.querySelector(".dropbtn10");
+        this.UNIT1_SELECTOR = document.querySelector(".dropbtn9");
+        this.UNIT2_SELECTOR = document.querySelector(".dropbtn11");
         this.session = false;
         this.version = packageInfo.version;
     }
 
     init() {
         this.urlIntent = this.parseUrlIntent();
+        fetchAllLayers().then((index) => { this.allLayers = index; }).catch(() => {});
         loadLanguage(this.supportedLanguages);
         initMapsProperties();
         this.userSettings.init();
+        this.xmas.init();
         this.loadMapSelector();
         this.loadMinimap();
         this.loadWeapons();
@@ -246,7 +271,8 @@ export default class SquadCalc {
 
             if (!server.team1 || !server.team2 || !server.mapName) {
                 this.updateUrlParams({ server: null });
-                this.SERVER_SELECTOR.val("").trigger("change.select2");
+                this.serverSelect.setChoiceByValue("");
+                triggerChange(this.SERVER_SELECTOR, true);
                 this.loadLayers();
                 this.initStaticMode(this.urlIntent);
                 return;
@@ -258,12 +284,6 @@ export default class SquadCalc {
             this.squadServersBrowser.selectedServer = server.id;
             this.squadServersBrowser.selectedLayer = server.attributes.details.map;
 
-            // Ensure layers are loaded for the server's map before switching layer
-            if (!this.layersLoaded) {
-                console.debug("Layers not loaded yet, loading layers for server map");
-                this.loadLayers();
-            }
-
             this.squadServersBrowser.switchLayer(
                 server.attributes.name,
                 server.mapName,
@@ -274,9 +294,9 @@ export default class SquadCalc {
                 server.attributes.details.squad_teamTwo
             );
 
-            $("#serversTableBody tr").removeClass("selected");
-            $(`#serversTableBody tr[data-serverid="${serverId}"]`).addClass("selected");
-            $("#servers").addClass("active");
+            document.querySelectorAll("#serversTableBody tr").forEach((el) => el.classList.remove("selected"));
+            document.querySelector(`#serversTableBody tr[data-serverid="${serverId}"]`)?.classList.add("selected");
+            document.getElementById("servers").classList.add("active");
 
             if (this.squadServersBrowser.syncInterval) clearInterval(this.squadServersBrowser.syncInterval);
             this.squadServersBrowser.syncInterval = setInterval(
@@ -290,12 +310,12 @@ export default class SquadCalc {
         if (this.squadServersBrowser.serversData) {
             setup();
         } else {
-            $(document).one("servers:loaded", setup);
+            document.addEventListener("servers:loaded", setup, { once: true });
         }
     }
 
     initSessionMode(sessionId, intent = null) {
-        $(".btn-session").addClass("active");
+        document.querySelectorAll(".btn-session").forEach((el) => el.classList.add("active"));
         createSessionTooltips.disable();
         leaveSessionTooltips.enable();
 
@@ -306,7 +326,7 @@ export default class SquadCalc {
         } else if (this.layersLoaded) {
             startSession();
         } else {
-            $(document).one("layers:loaded", startSession);
+            document.addEventListener("layers:loaded", startSession, { once: true });
         }
     }
 
@@ -318,45 +338,46 @@ export default class SquadCalc {
 
         const applyLayer = () => {
             const urlLayerName = intent.layer.toLowerCase().replaceAll(" ", "");
-            const match = this.LAYER_SELECTOR.find("option").filter((_, el) =>
-                ($(el).data("urlid") ?? "").toLowerCase() === urlLayerName
+            const match = Array.from(this.LAYER_SELECTOR.options).find((el) =>
+                (el.dataset.urlid ?? "").toLowerCase() === urlLayerName
             );
 
-            if (!match.length) {
+            if (!match) {
                 this.updateUrlParams({ layer: null });
                 onLayerLoaded?.();
                 return;
             }
 
-            match.prop("selected", true);
+            match.selected = true;
+            this.layerSelect.setChoiceByValue(match.value);
 
             if (intent.team1 || intent.team2 || onLayerLoaded) {
-                $(document).one("layer:loaded", () => {
+                document.addEventListener("layer:loaded", () => {
                     [
                         { faction: intent.team1, unit: intent.team1unit, fSel: this.FACTION1_SELECTOR, uSel: this.UNIT1_SELECTOR },
                         { faction: intent.team2, unit: intent.team2unit, fSel: this.FACTION2_SELECTOR, uSel: this.UNIT2_SELECTOR },
                     ].forEach(({ faction, unit, fSel, uSel }) => {
                         if (faction) {
-                            const fm = fSel.find("option").filter((_, el) => el.value.toLowerCase() === faction.toLowerCase());
-                            if (fm.length) fSel.val(fm.val()).trigger($.Event("change", { broadcast: false }));
+                            const fm = Array.from(fSel.options).find((el) => el.value.toLowerCase() === faction.toLowerCase());
+                            if (fm) { fSel.value = fm.value; triggerChange(fSel, false); }
                         }
                         if (unit) {
-                            const um = uSel.find("option").filter((_, el) => el.value.toLowerCase() === unit.toLowerCase());
-                            if (um.length) uSel.val(um.val()).trigger($.Event("change", { broadcast: false }));
+                            const um = Array.from(uSel.options).find((el) => el.value.toLowerCase() === unit.toLowerCase());
+                            if (um) { uSel.value = um.value; triggerChange(uSel, false); }
                         }
                     });
                     this.updateUrlParams({ team1: null, team1unit: null, team2: null, team2unit: null });
                     onLayerLoaded?.();
-                });
+                }, { once: true });
             }
 
-            this.LAYER_SELECTOR.trigger($.Event("change", { broadcast: false }));
+            triggerChange(this.LAYER_SELECTOR, false);
         };
 
         if (this.layersLoaded) {
             applyLayer();
         } else {
-            $(document).one("layers:loaded", applyLayer);
+            document.addEventListener("layers:loaded", applyLayer, { once: true });
         }
     }
 
@@ -365,16 +386,109 @@ export default class SquadCalc {
      */
     loadMapSelector() {
 
+        // TEMP DEBUG: keeps dropdowns open while devtools steals focus - remove after debugging
+        this._disableBlurClose = (instance) => {
+            instance.containerOuter.element.removeEventListener("blur", instance._onBlur);
+            instance.input.element.removeEventListener("blur", instance._onBlur);
+        };
+
+        // With searchChoices:false, Choices never re-renders the dropdown on input, so
+        // hide/show the already-rendered rows ourselves by text match instead of going
+        // through setChoices() - that keeps real optgroups (nothing gets rebuilt) and
+        // never touches the backing <select>'s actual selected option, unlike rebuilding
+        // the choice set every keystroke (which risks losing or faking the selection).
+        this._wireGroupedSearch = (instance) => {
+            instance.input.element.addEventListener("input", (e) => {
+                const q = e.target.value.trim().toLowerCase();
+                const rows = instance.choiceList.element.querySelectorAll(".choices__item--selectable");
+                rows.forEach((row) => {
+                    const text = row.textContent.toLowerCase();
+                    const match = !q || text.includes(q) || text.replace(/\s+/g, "").includes(q);
+                    row.classList.toggle("choices__item--search-hidden", !match);
+                    // Choices' arrow-key nav walks siblings by [data-choice-selectable] alone,
+                    // not visibility - drop it on hide so hidden rows get skipped instead of
+                    // silently receiving the highlight while invisible.
+                    if (match) {
+                        row.dataset.choiceSelectable = "";
+                    } else {
+                        delete row.dataset.choiceSelectable;
+                        row.classList.remove("is-highlighted");
+                    }
+                });
+                // the visible heading text sits in a .choices__heading child, but that div
+                // has no siblings of its own - the group wrapper (.choices__group) is what's
+                // actually a sibling of the item rows that follow it, up to the next group
+                instance.choiceList.element.querySelectorAll(".choices__group").forEach((group) => {
+                    let sibling = group.nextElementSibling;
+                    let anyVisible = false;
+                    while (sibling && !sibling.classList.contains("choices__group")) {
+                        if (!sibling.classList.contains("choices__item--search-hidden")) anyVisible = true;
+                        sibling = sibling.nextElementSibling;
+                    }
+                    group.classList.toggle("choices__item--search-hidden", !anyVisible);
+                });
+                // select2 auto-highlighted the first match so Enter selected it right away -
+                // mirror that instead of leaving nothing highlighted until an arrow key is pressed
+                const firstMatch = instance.choiceList.element.querySelector(".choices__item--selectable:not(.choices__item--search-hidden)");
+                if (firstMatch) {
+                    instance._highlightChoice(firstMatch);
+                } else {
+                    instance._removeHighlightedChoices();
+                }
+            });
+            // nothing re-renders the dropdown on close (unlike setChoices-driven filtering),
+            // so the hidden rows from the last search would otherwise still be hidden next
+            // time it opens - reset on close instead of on open, since choiceList can get
+            // rebuilt in between (mod toggle, map change) and lose our classes anyway
+            instance.passedElement.element.addEventListener("hideDropdown", () => {
+                instance.input.element.value = "";
+                instance.choiceList.element.querySelectorAll(".choices__item--search-hidden").forEach((el) => {
+                    el.classList.remove("choices__item--search-hidden");
+                    el.dataset.choiceSelectable = "";
+                });
+            });
+        };
+
         // Initiate Maps&Layers Dropdown
-        this.MAP_SELECTOR.select2();
-        this.LAYER_SELECTOR.select2();
-        this.SERVER_SELECTOR.select2({ minimumResultsForSearch: Infinity, dropdownParent: $("#serverSelector"), allowClear: true });
-        this.SERVER_SELECTOR.on("change", (event) => {
+        this.mapSelect = new Choices(this.MAP_SELECTOR, {
+            searchEnabled: true,
+            searchChoices: false,
+            searchResultLimit: -1,
+            shouldSort: false,
+            itemSelectText: "",
+        });
+        this.layerSelect = new Choices(this.LAYER_SELECTOR, {
+            searchEnabled: true,
+            // Choices' own Fuse search flattens groups and drops optgroup headers from
+            // the results - searchChoices:false skips that internal filtering (keeps the
+            // search box UI) so _wireGroupedSearch() below can filter+setChoices() itself,
+            // which keeps real optgroups since isSearching never flips true.
+            searchChoices: false,
+            searchResultLimit: -1,
+            shouldSort: false,
+            itemSelectText: "",
+            removeItemButton: true,
+            removeItemButtonAlignLeft: true,
+        });
+        this.serverSelect = new Choices(this.SERVER_SELECTOR, {
+            searchEnabled: false,
+            shouldSort: false,
+            itemSelectText: "",
+            removeItemButton: true,
+            removeItemButtonAlignLeft: true,
+        });
+        this.mapSelect.containerOuter.element.setAttribute("aria-label", "Select map");
+        this.layerSelect.containerOuter.element.setAttribute("aria-label", "Select layer");
+        this.serverSelect.containerOuter.element.setAttribute("aria-label", "Select server");
+        [this.mapSelect, this.layerSelect, this.serverSelect].forEach(this._disableBlurClose);
+        this._wireGroupedSearch(this.mapSelect);
+        this._wireGroupedSearch(this.layerSelect);
+        this.SERVER_SELECTOR.addEventListener("change", (event) => {
             const serverId = event.target.value;
             if (!serverId) {
                 this.updateUrlParams({ server: null });
-                $("#serversTableBody tr").removeClass("selected");
-                $("#servers").removeClass("active");
+                document.querySelectorAll("#serversTableBody tr").forEach((el) => el.classList.remove("selected"));
+                document.getElementById("servers").classList.remove("active");
                 if (this.squadServersBrowser) {
                     this.squadServersBrowser.selectedServer = null;
                     clearInterval(this.squadServersBrowser.syncInterval);
@@ -382,20 +496,18 @@ export default class SquadCalc {
                 }
                 return;
             }
+            // buildFavoriteServersDropdown() re-triggers "change" just to refresh its own
+            // Choices UI selection - skip re-running server mode when it's already active
+            if (this.squadServersBrowser && String(this.squadServersBrowser.selectedServer) === String(serverId)) return;
+
             this.updateUrlParams({ server: serverId });
             this.initServerMode(serverId);
         });
-        this.FACTION1_SELECTOR.select2();
-        $(".dropbtn8").select2();
-        $(".dropbtn9").select2();
-        $(".dropbtn10").select2();
-        $(".dropbtn11").select2();
-        
         // Load maps
         this._rebuildMapSelector();
 
         // Add event listener
-        this.MAP_SELECTOR.on("change", (event) => {
+        this.MAP_SELECTOR.addEventListener("change", (event) => {
 
             // Update the minimap with the selected map
             this.minimap.activeMap = MAPS.find((_, index) => index == event.target.value);
@@ -423,19 +535,19 @@ export default class SquadCalc {
                 this.session.ws.send(
                     JSON.stringify({
                         type: "UPDATE_MAP",
-                        activeMap: this.MAP_SELECTOR.val(),
+                        activeMap: this.MAP_SELECTOR.value,
                     })
                 );
-                console.debug(`Sent map update for map #${this.MAP_SELECTOR.val()}`);
+                console.debug(`Sent map update for map #${this.MAP_SELECTOR.value}`);
             }
         });
 
         let abortController = null;
 
-        this.LAYER_SELECTOR.on("change", (event) => {
+        this.LAYER_SELECTOR.addEventListener("change", (event) => {
 
-            const selectedLayerValue = this.LAYER_SELECTOR.find(":selected").data("urlid") ?? "";
-            const selectedLayerMod = this.LAYER_SELECTOR.find(":selected").data("mod");
+            const selectedLayerValue = this.LAYER_SELECTOR.selectedOptions[0]?.dataset.urlid ?? "";
+            const selectedLayerMod = this.LAYER_SELECTOR.selectedOptions[0]?.dataset.mod;
             const broadcast = event.broadcast ?? true;
 
             // User cleared the layer selector, remove the layer and clean the URL
@@ -443,15 +555,15 @@ export default class SquadCalc {
                 this.updateUrlParams({ layer: null, team1: null, team1unit: null, team2: null, team2unit: null });
                 if (abortController) { abortController.abort(); } // Abort the ongoing fetch request
                 if (this.minimap.layer) this.minimap.layer.clear();
-                $(".btn-layer, .btn-layer-info").hide();
-                $("#factionsTab, #factionsButton").hide();
+                document.querySelectorAll(".btn-layer, .btn-layer-info").forEach((el) => el.style.display = "none");
+                document.querySelectorAll("#factionsTab, #factionsButton").forEach((el) => el.style.display = "none");
                 this.refresh3D(null);
 
                 // Empty Factions&Units selectors
-                this.FACTION1_SELECTOR.empty();
-                this.UNIT1_SELECTOR.empty();
-                this.FACTION2_SELECTOR.empty();
-                this.UNIT2_SELECTOR.empty();
+                this.FACTION1_SELECTOR.replaceChildren();
+                this.UNIT1_SELECTOR.replaceChildren();
+                this.FACTION2_SELECTOR.replaceChildren();
+                this.UNIT2_SELECTOR.replaceChildren();
 
                 if (broadcast && this.session.ws && this.session.ws.readyState === WebSocket.OPEN) {
                     this.session.ws.send(
@@ -465,8 +577,8 @@ export default class SquadCalc {
                 return;
             }
 
-            $(".dropbtn8").empty();
-            $(".dropbtn10").empty();
+            document.querySelector(".dropbtn8").replaceChildren();
+            document.querySelector(".dropbtn10").replaceChildren();
             
             // Update the the URL
             if (broadcast) {
@@ -486,11 +598,9 @@ export default class SquadCalc {
                         this.openToast("error", "error", "apiError");
                         console.error("Error fetching layer data:", error);
                     }
-                    $("#factionsTab, #factionsButton").hide();
+                    document.querySelectorAll("#factionsTab, #factionsButton").forEach((el) => el.style.display = "none");
                     this.minimap.spin(false);
-
-                    // Stop the chain
-                    throw error;
+                    // falls through to .then() below with layerData undefined, which bails out
                 })
                 .then(layerData => {
                     if (!layerData) return; // prevent continuing on fetch failure
@@ -502,8 +612,10 @@ export default class SquadCalc {
 
                     if (this.minimap.layer) this.minimap.layer.clear();
                     this.minimap.layer = new SquadLayer(this.minimap, layerData, broadcast, selectedLayerMod);
-                    $(".btn-layer").addClass("active").show();
-                    $(".btn-layer-info").show();
+                    const btnLayer = document.querySelector(".btn-layer");
+                    btnLayer.classList.add("active");
+                    btnLayer.style.removeProperty("display");
+                    document.querySelector(".btn-layer-info").style.removeProperty("display");
 
                     if (broadcast && this.session.ws?.readyState === WebSocket.OPEN) {
                         this.session.ws.send(
@@ -516,7 +628,7 @@ export default class SquadCalc {
                     }
 
                     this.layerLoaded = true;
-                    $(document).trigger("layer:loaded");
+                    document.dispatchEvent(new CustomEvent("layer:loaded"));
                     this.refresh3D();
                     this.minimap.spin(false);
                 });
@@ -526,15 +638,93 @@ export default class SquadCalc {
     /**
      * Retrieve list of available layers name from squadcalc api
      */
+    /**
+     * Layers of a map, from the startup bulk fetch (per-map API call only if that failed)
+     * @param {string} mapName - map name as used by the API
+     * @param {string[]} enabledMods - mod keys whose layers to include
+     * @returns {Promise<Array>} [{ rawName, shortName, mod }]
+     */
+    getLayersForMap(mapName, enabledMods) {
+        const wanted = new Set(enabledMods.map(mod => mod.toLowerCase()));
+        return fetchAllLayers()
+            .then(index => (index[mapName.toLowerCase()] ?? []).filter(layer => !layer.mod || wanted.has(layer.mod.toLowerCase())))
+            .catch(() => fetchLayersByMap(mapName, enabledMods));
+    }
+
+    /**
+     * Dropdown label and URL id for one layer
+     * @param {Object} layer - { rawName, shortName, mod }
+     * @param {string} mapName - map name the layer belongs to
+     * @param {string} [modKey] - client-side mod key (casing as in MODS), omit for vanilla
+     * @returns {{ label: string, urlid: string }}
+     */
+    buildLayerChoice(layer, mapName, modKey) {
+        if (!modKey) return { label: layer.shortName, urlid: layer.shortName.replaceAll(" ", "") };
+
+        // rawName sometimes carries an extra variant tag between the mod prefix and the
+        // map name (e.g. "SU_GoingDark_Anvil_AAS_v1") that shortName doesn't reflect.
+        // mapName itself can contain underscores (e.g. "Hrodna_Border"), so it's matched
+        // as a token subsequence rather than a single token.
+        const tokens = layer.rawName.split("_");
+        const mapNameTokens = mapName.toLowerCase().split("_");
+        let mapIdx = -1;
+        for (let i = 0; i <= tokens.length - mapNameTokens.length; i++) {
+            if (mapNameTokens.every((t, j) => tokens[i + j].toLowerCase() === t)) {
+                mapIdx = i;
+                break;
+            }
+        }
+        const prefixTag = mapIdx > 1 ? tokens.slice(1, mapIdx).join(" ") : "";
+        const tagsBeforeShortName = [prefixTag];
+
+        // rawName can also carry an extra tag AFTER the version number that shortName
+        // doesn't reflect (e.g. "SU_Chornivsk_RVAAS_v1_Large" vs "..._v1", or GC's
+        // "GC_VenatorAssault_INV_V1_R" / "..._V1_S" faction-locked variants, sometimes
+        // hyphenated onto the version token itself like "GC_Venator_SKM_V1-L").
+        // Anything found after/attached to the version token is treated as a suffix tag.
+        let suffixTag = "";
+        const verIdx = tokens.findIndex(t => /^v\d+/i.test(t));
+        if (verIdx !== -1) {
+            const [, dashSuffix] = tokens[verIdx].split("-");
+            const typeTokenIdx = verIdx - 1;
+            const typeToken = typeTokenIdx >= 0 ? tokens[typeTokenIdx] : null;
+            const firstWord = layer.shortName.trim().split(" ")[0];
+
+            // A separate tag can also sit between the map name and the type token
+            // (e.g. "SD_AlBasrah_Legacy_Invasion_v1" vs "SD_AlBasrah_Invasion_v1").
+            if (mapIdx !== -1 && typeTokenIdx > mapIdx + mapNameTokens.length) {
+                tagsBeforeShortName.push(tokens.slice(mapIdx + mapNameTokens.length, typeTokenIdx).join(" "));
+            }
+
+            let typeSuffix = "";
+            if (typeToken && typeToken.toLowerCase() !== firstWord.toLowerCase()) {
+                if (typeToken.length > firstWord.length && typeToken.toLowerCase().startsWith(firstWord.toLowerCase())) {
+                    // glued-on suffix, e.g. "SeedVehicle" vs "Seed"
+                    typeSuffix = typeToken.slice(firstWord.length);
+                } else if (typeToken !== typeToken.toUpperCase()) {
+                    // A genuinely different mode name mapped to the same shortName
+                    // (e.g. "Rampage"/"Track_Attack" both showing as "Invasion"/"RAAS"),
+                    // as opposed to an all-caps abbreviation like "INV"/"SKM" that's just
+                    // shorthand for a shortName word it doesn't otherwise match.
+                    tagsBeforeShortName.push(typeToken);
+                }
+            }
+
+            suffixTag = [typeSuffix, dashSuffix, ...tokens.slice(verIdx + 1)].filter(Boolean).join(" ");
+        }
+
+        const label = [...tagsBeforeShortName, layer.shortName.trim(), suffixTag].filter(Boolean).join(" ");
+        return { label, urlid: `${modKey}_${label.replaceAll(" ", "")}` };
+    }
+
     loadLayers() {
         this.minimap.spin(true, this.minimap.spinOptions);
-        $("#layerSelector").hide();
-        const selectedValue = this.LAYER_SELECTOR.val();
-        this.LAYER_SELECTOR.empty();
+        document.getElementById("layerSelector").style.display = "none";
+        const selectedValue = this.LAYER_SELECTOR.value;
 
         const enabledMods = this._getUniqueMods().filter(mod => this.userSettings.isModEnabled(mod));
 
-        fetchLayersByMap(this.minimap.activeMap.name, enabledMods).then(layers => {
+        this.getLayersForMap(this.minimap.activeMap.name, enabledMods).then(layers => {
 
             if (layers.length === 0) {
                 this.minimap.spin(false);
@@ -542,100 +732,68 @@ export default class SquadCalc {
                 return;
             }
 
-            // Re-empty just in case user changed map while the request was on the way
-            this.LAYER_SELECTOR.empty();
-            this.LAYER_SELECTOR.append("<option value=></option>");
-
-            const vanillaLayers = layers.filter(layer => !layer.mod);
-            const vanillaContainer = enabledMods.length
-                ? $(`<optgroup label="${i18next.t("settings:vanilla", { defaultValue: "Vanilla" })}"></optgroup>`)
-                : this.LAYER_SELECTOR;
-
-            vanillaLayers.forEach((layer) => {
-                vanillaContainer.append(`<option value="${layer.rawName}" data-urlid="${layer.shortName.replaceAll(" ", "")}">${layer.shortName}</option>`);
-            });
-
-            if (enabledMods.length && vanillaContainer.children().length) this.LAYER_SELECTOR.append(vanillaContainer);
-
+            // Choices has no live DOM sync (unlike select2) - built as a plain array for
+            // setChoices() below. data-urlid/data-mod aren't part of what Choices understands
+            // as value/label, so they're patched onto the real <option>s it creates afterward -
+            // they're read elsewhere via jQuery .data() (the LAYER_SELECTOR change handler,
+            // initStaticMode()).
+            const meta = new Map();
             const mapName = this.minimap.activeMap.name;
 
-            enabledMods.forEach((modKey) => {
-                const label = i18next.t(`settings:${modKey}`, { defaultValue: modKey });
-                const optgroup = $(`<optgroup data-mod="${modKey}" label="${label}"></optgroup>`);
-
-                layers.filter(layer => layer.mod?.toLowerCase() === modKey.toLowerCase()).forEach((layer) => {
-                    // rawName sometimes carries an extra variant tag between the mod prefix and the
-                    // map name (e.g. "SU_GoingDark_Anvil_AAS_v1") that shortName doesn't reflect.
-                    // mapName itself can contain underscores (e.g. "Hrodna_Border"), so it's matched
-                    // as a token subsequence rather than a single token.
-                    const tokens = layer.rawName.split("_");
-                    const mapNameTokens = mapName.toLowerCase().split("_");
-                    let mapIdx = -1;
-                    for (let i = 0; i <= tokens.length - mapNameTokens.length; i++) {
-                        if (mapNameTokens.every((t, j) => tokens[i + j].toLowerCase() === t)) {
-                            mapIdx = i;
-                            break;
-                        }
-                    }
-                    const prefixTag = mapIdx > 1 ? tokens.slice(1, mapIdx).join(" ") : "";
-                    const tagsBeforeShortName = [prefixTag];
-
-                    // rawName can also carry an extra tag AFTER the version number that shortName
-                    // doesn't reflect (e.g. "SU_Chornivsk_RVAAS_v1_Large" vs "..._v1", or GC's
-                    // "GC_VenatorAssault_INV_V1_R" / "..._V1_S" faction-locked variants, sometimes
-                    // hyphenated onto the version token itself like "GC_Venator_SKM_V1-L").
-                    // Anything found after/attached to the version token is treated as a suffix tag.
-                    let suffixTag = "";
-                    const verIdx = tokens.findIndex(t => /^v\d+/i.test(t));
-                    if (verIdx !== -1) {
-                        const [, dashSuffix] = tokens[verIdx].split("-");
-                        const typeTokenIdx = verIdx - 1;
-                        const typeToken = typeTokenIdx >= 0 ? tokens[typeTokenIdx] : null;
-                        const firstWord = layer.shortName.trim().split(" ")[0];
-
-                        // A separate tag can also sit between the map name and the type token
-                        // (e.g. "SD_AlBasrah_Legacy_Invasion_v1" vs "SD_AlBasrah_Invasion_v1").
-                        if (mapIdx !== -1 && typeTokenIdx > mapIdx + mapNameTokens.length) {
-                            tagsBeforeShortName.push(tokens.slice(mapIdx + mapNameTokens.length, typeTokenIdx).join(" "));
-                        }
-
-                        let typeSuffix = "";
-                        if (typeToken && typeToken.toLowerCase() !== firstWord.toLowerCase()) {
-                            if (typeToken.length > firstWord.length && typeToken.toLowerCase().startsWith(firstWord.toLowerCase())) {
-                                // glued-on suffix, e.g. "SeedVehicle" vs "Seed"
-                                typeSuffix = typeToken.slice(firstWord.length);
-                            } else if (typeToken !== typeToken.toUpperCase()) {
-                                // A genuinely different mode name mapped to the same shortName
-                                // (e.g. "Rampage"/"Track_Attack" both showing as "Invasion"/"RAAS"),
-                                // as opposed to an all-caps abbreviation like "INV"/"SKM" that's just
-                                // shorthand for a shortName word it doesn't otherwise match.
-                                tagsBeforeShortName.push(typeToken);
-                            }
-                        }
-
-                        suffixTag = [typeSuffix, dashSuffix, ...tokens.slice(verIdx + 1)].filter(Boolean).join(" ");
-                    }
-
-                    const displayName = [...tagsBeforeShortName, layer.shortName.trim(), suffixTag].filter(Boolean).join(" ");
-
-                    optgroup.append(`<option value="${layer.rawName}" data-mod="${modKey}" data-urlid="${modKey}_${displayName.replaceAll(" ", "")}">${displayName}</option>`);
-                });
-
-                if (optgroup.children().length) this.LAYER_SELECTOR.append(optgroup);
+            const vanillaChoices = layers.filter(layer => !layer.mod).map((layer) => {
+                const { label, urlid } = this.buildLayerChoice(layer, mapName);
+                meta.set(layer.rawName, { urlid });
+                return { value: layer.rawName, label };
             });
 
-            if (this.LAYER_SELECTOR.find(`option[value="${selectedValue}"]`).length) {
-                this.LAYER_SELECTOR.val(selectedValue).trigger("change.select2");
+            const moddedGroups = enabledMods.map((modKey) => {
+                const modChoices = layers.filter(layer => layer.mod?.toLowerCase() === modKey.toLowerCase()).map((layer) => {
+                    const { label, urlid } = this.buildLayerChoice(layer, mapName, modKey);
+                    meta.set(layer.rawName, { urlid, mod: modKey });
+                    return { value: layer.rawName, label };
+                });
+
+                return { label: i18next.t(`settings:${modKey}`, { defaultValue: modKey }), choices: modChoices };
+            }).filter(group => group.choices.length);
+
+            const allLayerChoices = [...vanillaChoices, ...moddedGroups.flatMap(group => group.choices)];
+            const selectedStillExists = allLayerChoices.some(choice => choice.value === selectedValue);
+            if (selectedStillExists) {
+                allLayerChoices.find(choice => choice.value === selectedValue).selected = true;
+            }
+
+            const placeholder = { value: "", label: i18next.t("common:layerPlaceholder"), placeholder: true, selected: !selectedStillExists };
+            const choices = enabledMods.length
+                ? [placeholder, { label: i18next.t("settings:vanilla", { defaultValue: "Vanilla" }), choices: vanillaChoices }, ...moddedGroups]
+                : [placeholder, ...vanillaChoices];
+
+            this.layerSelect.setChoices(choices, "value", "label", true, true, true);
+
+            meta.forEach(({ urlid, mod }, value) => {
+                const option = Array.from(this.LAYER_SELECTOR.options).find((el) => el.value === value);
+                if (!option) return;
+                option.setAttribute("data-urlid", urlid);
+                if (mod) option.setAttribute("data-mod", mod);
+            });
+
+            // Choices' rendered placeholder (closed value + dropdown row) isn't the native
+            // <option> the generic data-i18n loop would normally catch - tag it directly so
+            // a later language switch retranslates it like everything else.
+            this.LAYER_SELECTOR.querySelector("option[value='']")?.setAttribute("data-i18n", "common:layerPlaceholder");
+            this.LAYER_SELECTOR.closest(".dropdown").querySelector(".choices__placeholder")?.setAttribute("data-i18n", "common:layerPlaceholder");
+
+            if (selectedStillExists) {
+                triggerChange(this.LAYER_SELECTOR, true);
             }
 
             this.minimap.spin(false);
-            $("#layerSelector").show();
+            document.getElementById("layerSelector").style.removeProperty("display");
 
             this.layersLoaded = true;
-            $(document).trigger("layers:loaded");
+            document.dispatchEvent(new CustomEvent("layers:loaded"));
 
         }).catch(error => {
-            $("#layerSelector").hide();
+            document.getElementById("layerSelector").style.display = "none";
             this.minimap.spin(false);
             this.openToast("error", "error", "apiError_layers");
             console.debug("Error fetching layers from API:", error);
@@ -679,21 +837,36 @@ export default class SquadCalc {
 
 
     buildFavoriteServersDropdown(servers) {
-        this.SERVER_SELECTOR.empty();
-        this.SERVER_SELECTOR.append("<option value=\"\"></option>");
         const currentServerId = this.squadServersBrowser?.selectedServer ?? this.urlIntent.server;
-        servers.forEach(server => {
+        const unavailableValues = [];
+
+        const serverChoices = servers.map(server => {
             const unavailable = !server.team1 || !server.team2 || !server.mapName;
             const isActive = !unavailable && currentServerId && String(currentServerId) === String(server.id);
-            const option = new Option(server.attributes.name, server.id, false, isActive);
-            if (unavailable) {
-                option.disabled = true;
-                option.title = "Modded layer";
-            }
-            this.SERVER_SELECTOR.append(option);
+            if (unavailable) unavailableValues.push(String(server.id));
+            return {
+                value: String(server.id),
+                label: server.attributes.name,
+                disabled: unavailable,
+                selected: isActive,
+            };
         });
-        this.SERVER_SELECTOR.trigger("change.select2");
-        $("#serverSelector").show();
+
+        // title isn't part of what Choices understands as a choice - patched onto the
+        // real <option> afterward, same as loadLayers()'s data-urlid/data-mod.
+        this.serverSelect.setChoices([{ value: "", label: i18next.t("common:favServers"), placeholder: true }, ...serverChoices], "value", "label", true, true, true);
+        unavailableValues.forEach(value => {
+            this.SERVER_SELECTOR.querySelectorAll("option").forEach((el) => {
+                if (el.value === value) el.setAttribute("title", "Modded layer");
+            });
+        });
+
+        this.SERVER_SELECTOR.querySelector("option[value='']")?.setAttribute("data-i18n", "common:favServers");
+        this.SERVER_SELECTOR.closest(".dropdown").querySelector(".choices__placeholder")?.setAttribute("data-i18n", "common:favServers");
+
+        triggerChange(this.SERVER_SELECTOR, true);
+        // #serverSelector's own stylesheet rule sets display:none - removeProperty wouldn't undo that
+        document.getElementById("serverSelector").style.display = "block";
     }
 
 
@@ -724,7 +897,7 @@ export default class SquadCalc {
             this._rebuildMapSelector();
         }
 
-        this.MAP_SELECTOR.val(mapIndex);
+        this.mapSelect.setChoiceByValue(String(mapIndex));
         this.minimap = new squadMinimap("map", this.MAPSIZE, MAPS[mapIndex]);
         this.minimap.draw();
 
@@ -766,36 +939,30 @@ export default class SquadCalc {
         });
         
         // Initiate Weapons & Shells Dropdown
-        this.WEAPON_SELECTOR.select2({
-            dropdownCssClass: "dropbtn2",
-            dropdownParent: $("#weaponSelector"),
-            minimumResultsForSearch: -1,
+        this.weaponSelect = new Choices(this.WEAPON_SELECTOR, {
+            searchEnabled: true,
+            searchChoices: false,
+            searchResultLimit: -1,
+            shouldSort: false,
+            itemSelectText: "",
         });
-
-        this.SHELL_SELECTOR.select2({
-            dropdownCssClass: "dropbtn3",
-            dropdownParent: $("#ammoSelector"),
-            minimumResultsForSearch: -1,
+        this.shellSelect = new Choices(this.SHELL_SELECTOR, {
+            searchEnabled: false,
+            shouldSort: false,
+            itemSelectText: "",
         });
-
-        // Load Weapons
-        for (const type of WEAPONSTYPE) {
-            this.WEAPON_SELECTOR.append(`<optgroup data-i18n-label=weapons:${type}>`);
-            for (const [index, weapon] of WEAPONS.entries()) {
-                if (weapon.type === type) {
-                    this.WEAPON_SELECTOR.append(`<option data-i18n=weapons:${weapon.name} value=${index}></option>`);
-                }
-            }
-            this.WEAPON_SELECTOR.append("</optgroup>");
-        }
-
+        this.weaponSelect.containerOuter.element.setAttribute("aria-label", "Select weapon");
+        this.shellSelect.containerOuter.element.setAttribute("aria-label", "Select ammo type");
+        [this.weaponSelect, this.shellSelect].forEach(this._disableBlurClose);
+        this._wireGroupedSearch(this.weaponSelect);
 
         // Populate the Mods settings panel and apply currently enabled mods
+        // (this also does the weapon selector's first build, see _rebuildModdedWeapons())
         this.initModsPanel();
 
         // Add Events Listeners
-        this.WEAPON_SELECTOR.on("change", () => { this.changeWeapon(); });
-        this.SHELL_SELECTOR.on("change", () => { this.activeWeapon.changeShell(); });
+        this.WEAPON_SELECTOR.addEventListener("change", () => { this.changeWeapon(); });
+        this.SHELL_SELECTOR.addEventListener("change", () => { this.activeWeapon.changeShell(); });
         
         this.getWeapon();
     }
@@ -813,50 +980,57 @@ export default class SquadCalc {
     }
 
     /**
-     * Populate #modsPanelContainer with one toggle tile per mod
+     * Populate the settings dialog Mods tab with one row per mod
+     * Re-run once layer counts arrive from the API (see checkApiHealth())
      */
-    _renderModTiles() {
+    _renderMods() {
+        const list = document.querySelector("#settingsDialog .settings-mods");
+        if (!list) return;
+        list.replaceChildren();
+
         const mods = this._getUniqueMods().sort((a, b) => {
             const labelA = i18next.t(`settings:${a}`, { defaultValue: a });
             const labelB = i18next.t(`settings:${b}`, { defaultValue: b });
             return labelA.localeCompare(labelB);
         });
-        const container = $("#modsPanelContainer");
-        container.empty();
-
-        const statsHtml = (layers, weapons, maps) => {
-            const parts = [];
-            if (layers > 0) parts.push(`<span>${i18next.t("settings:modLayersCount", { count: layers, defaultValue: `${layers} Layers` })}</span>`);
-            if (weapons > 0) parts.push(`<span>${i18next.t("settings:modWeaponsCount", { count: weapons, defaultValue: `${weapons} Weapons` })}</span>`);
-            if (maps > 0) parts.push(`<span>${i18next.t("settings:modMapsCount", { count: maps, defaultValue: `${maps} Maps` })}</span>`);
-            return `<span class="modTileStats">${parts.join("<span class=\"modTileStatsSeparator\">•</span>")}</span>`;
-        };
 
         mods.forEach((modKey) => {
-            const active = this.userSettings.isModEnabled(modKey) ? "active" : "";
             const label = i18next.t(`settings:${modKey}`, { defaultValue: modKey });
-            const weapons = WEAPONS.filter(w => w.mod === modKey).length;
             const layers = this.layerCounts?.[modKey.toLowerCase()] ?? 0;
+            const weapons = WEAPONS.filter(w => w.mod === modKey).length;
             const maps = MAPS.filter(m => m.mod === modKey).length;
-            container.append(`
-                <button type="button" class="modToggleTile ${active}" data-mod="${modKey}">
-                    <img class="modTileLogo" src="/img/mods/${modKey.toLowerCase()}.webp" alt="" onerror="this.style.display='none'">
-                    <span class="modTileName" data-i18n="settings:${modKey}">${label}</span>
-                    ${statsHtml(layers, weapons, maps)}
-                </button>
+            const stats = [];
+            if (layers > 0) stats.push(i18next.t("settings:modLayersCount", { count: layers, defaultValue: `${layers} Layers` }));
+            if (weapons > 0) stats.push(i18next.t("settings:modWeaponsCount", { count: weapons, defaultValue: `${weapons} Weapons` }));
+            if (maps > 0) stats.push(i18next.t("settings:modMapsCount", { count: maps, defaultValue: `${maps} Maps` }));
+            const checked = this.userSettings.isModEnabled(modKey) ? " checked" : "";
+
+            list.insertAdjacentHTML("beforeend", `
+                <div class="settings-field settings-mod-field">
+                    <label class="settings-mod">
+                        <img class="settings-mod-logo" src="/img/mods/${modKey.toLowerCase()}.webp" alt="" loading="lazy" decoding="async" onerror="this.style.visibility='hidden'">
+                        <span class="settings-mod-text">
+                            <span class="settings-mod-name settings-search-text" data-i18n="settings:${modKey}">${label}</span>
+                            <span class="settings-field-hint">${stats.join(" • ")}</span>
+                        </span>
+                        <input type="checkbox" data-mod="${modKey}"${checked}>
+                        <span class="settings-chip-box"><svg class="settings-chip-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></span>
+                    </label>
+                </div>
             `);
         });
 
-        $(".modToggleTile").not(".locked").on("click", (e) => {
-            const tile = $(e.currentTarget);
-            const modKey = tile.data("mod");
-            const enabled = !tile.hasClass("active");
-            tile.toggleClass("active", enabled);
-            this.userSettings.setModEnabled(modKey, enabled);
-            this._rebuildModdedWeapons();
-            const mapWasReset = this._rebuildMapSelector();
-            if (!mapWasReset && this.minimap.activeMap) this.loadLayers();
-        });
+        // Delegated so it survives re-renders, bound once
+        if (!this._modsToggleBound) {
+            this._modsToggleBound = true;
+            list.addEventListener("change", (e) => {
+                if (!e.target.matches("input[data-mod]")) return;
+                this.userSettings.setModEnabled(e.target.dataset.mod, e.target.checked);
+                this._rebuildModdedWeapons();
+                const mapWasReset = this._rebuildMapSelector();
+                if (!mapWasReset && this.minimap.activeMap) this.loadLayers();
+            });
+        }
     }
 
     /**
@@ -866,41 +1040,42 @@ export default class SquadCalc {
      * (e.g. its mod was just disabled). Returns true if that fallback fired.
      */
     _rebuildMapSelector() {
-        const selectedValue = this.MAP_SELECTOR.val();
-        this.MAP_SELECTOR.empty();
-
+        const selectedValue = this.MAP_SELECTOR.value;
         const enabledMods = this._getUniqueMods().filter(modKey => this.userSettings.isModEnabled(modKey));
 
-        const vanillaContainer = enabledMods.length
-            ? $(`<optgroup data-i18n-label="settings:vanilla" label="${i18next.t("settings:vanilla", { defaultValue: "Vanilla" })}"></optgroup>`)
-            : this.MAP_SELECTOR;
+        // Choices has no live DOM sync (unlike select2) - every rebuild goes through
+        // setChoices() with a plain data array instead of appending <option>s.
+        const mapChoice = (map, i) => ({ value: String(i), label: i18next.t("maps:" + map.name), selected: String(i) === selectedValue });
 
-        MAPS.forEach((map, i) => {
-            if (!map.mod) vanillaContainer.append(`<option data-i18n="maps:${map.name}" value="${i}">${i18next.t("maps:" + map.name)}</option>`);
-        });
+        const vanillaMaps = MAPS.map((map, i) => ({ map, i })).filter(({ map }) => !map.mod).map(({ map, i }) => mapChoice(map, i));
 
-        if (enabledMods.length && vanillaContainer.children().length) this.MAP_SELECTOR.append(vanillaContainer);
+        const choices = enabledMods.length
+            ? [{ label: i18next.t("settings:vanilla", { defaultValue: "Vanilla" }), choices: vanillaMaps }]
+            : vanillaMaps;
 
         enabledMods.forEach(modKey => {
-            const label = i18next.t(`settings:${modKey}`, { defaultValue: modKey });
-            const optgroup = $(`<optgroup data-mod="${modKey}" data-i18n-label="settings:${modKey}" label="${label}"></optgroup>`);
-
-            MAPS.forEach((map, i) => {
-                if (map.mod === modKey) {
-                    optgroup.append(`<option data-i18n="maps:${map.name}" value="${i}">${i18next.t("maps:" + map.name)}</option>`);
-                }
-            });
-
-            if (optgroup.children().length) this.MAP_SELECTOR.append(optgroup);
+            const modMaps = MAPS.map((map, i) => ({ map, i })).filter(({ map }) => map.mod === modKey).map(({ map, i }) => mapChoice(map, i));
+            if (modMaps.length) {
+                choices.push({ label: i18next.t(`settings:${modKey}`, { defaultValue: modKey }), choices: modMaps });
+            }
         });
 
-        if (this.MAP_SELECTOR.find(`option[value="${selectedValue}"]`).length) {
-            this.MAP_SELECTOR.val(selectedValue).trigger("change.select2");
+        this.mapSelect.setChoices(choices, "value", "label", true, true, true);
+
+        const selectedStillExists = MAPS.some((map, i) =>
+            String(i) === selectedValue && (!map.mod || enabledMods.includes(map.mod))
+        );
+
+        // Selection didn't actually move - setChoices() above already marked it selected,
+        // no need to re-trigger "change" (which would wipe the map and reload the layer
+        // for nothing, since map/layer never changed)
+        if (selectedStillExists) {
             return false;
         }
 
         if (this.minimap?.activeMap) {
-            this.MAP_SELECTOR.val(0).trigger("change");
+            this.mapSelect.setChoiceByValue("0");
+            triggerChange(this.MAP_SELECTOR, true);
             return true;
         }
 
@@ -908,33 +1083,55 @@ export default class SquadCalc {
     }
 
     /**
-     * Rebuild per-mod optgroups in the weapon selector based on currently enabled mods
+     * Build the weapon selector's choices: vanilla optgroups by WEAPONSTYPE, plus
+     * one optgroup per enabled mod. Choices has no live DOM sync (unlike select2),
+     * so every rebuild - initial load, mod toggling, post-i18n-load refresh - goes
+     * through this same full array instead of patching individual <optgroup>s.
+     * @param {string} selectedValue
      */
-    _rebuildModdedWeapons() {
-        const selectedValue = this.WEAPON_SELECTOR.val();
-        const selectedIsModded = !!(WEAPONS[selectedValue]?.mod);
+    _buildWeaponChoices(selectedValue) {
+        const weaponChoice = (weapon, index) => ({
+            value: String(index),
+            label: i18next.t("weapons:" + weapon.name),
+            selected: String(index) === selectedValue,
+        });
 
-        this.WEAPON_SELECTOR.find("optgroup[data-mod]").remove();
+        const choices = WEAPONSTYPE.map(type => ({
+            label: i18next.t(`weapons:${type}`),
+            choices: WEAPONS
+                .map((weapon, index) => ({ weapon, index }))
+                .filter(({ weapon }) => weapon.type === type)
+                .map(({ weapon, index }) => weaponChoice(weapon, index)),
+        })).filter(group => group.choices.length);
 
         this._getUniqueMods().forEach(modKey => {
             if (!this.userSettings.isModEnabled(modKey)) return;
 
-            const label = i18next.t(`settings:${modKey}`, { defaultValue: modKey });
-            const optgroup = $(`<optgroup data-mod="${modKey}" data-i18n-label="settings:${modKey}" label="${label}"></optgroup>`);
+            const modWeapons = WEAPONS
+                .map((weapon, index) => ({ weapon, index }))
+                .filter(({ weapon }) => weapon.mod === modKey)
+                .map(({ weapon, index }) => weaponChoice(weapon, index));
 
-            for (let y = 0; y < WEAPONS.length; y++) {
-                if (WEAPONS[y].mod === modKey) {
-                    optgroup.append(`<option data-i18n="weapons:${WEAPONS[y].name}" value="${y}">${i18next.t("weapons:" + WEAPONS[y].name)}</option>`);
-                }
-            }
-
-            if (optgroup.children().length) {
-                this.WEAPON_SELECTOR.append(optgroup);
+            if (modWeapons.length) {
+                choices.push({ label: i18next.t(`settings:${modKey}`, { defaultValue: modKey }), choices: modWeapons });
             }
         });
 
+        return choices;
+    }
+
+    /**
+     * Rebuild the weapon selector's optgroups based on currently enabled mods
+     */
+    _rebuildModdedWeapons() {
+        const selectedValue = this.WEAPON_SELECTOR.value;
+        const selectedIsModded = !!(WEAPONS[selectedValue]?.mod);
+
+        this.weaponSelect.setChoices(this._buildWeaponChoices(selectedValue), "value", "label", true, true, true);
+
         if (selectedIsModded) {
-            this.WEAPON_SELECTOR.val(0).trigger("change");
+            this.weaponSelect.setChoiceByValue("0");
+            triggerChange(this.WEAPON_SELECTOR, true);
         }
     }
 
@@ -942,7 +1139,7 @@ export default class SquadCalc {
      * Initialize the Mods settings panel and apply currently enabled mods to the weapon selector
      */
     initModsPanel() {
-        this._renderModTiles();
+        this._renderMods();
         this._rebuildModdedWeapons();
     }
 
@@ -953,21 +1150,24 @@ export default class SquadCalc {
         this._dialogs = {
             calc:    document.querySelector("#calcInformation"),
             weapon:  document.querySelector("#weaponInformation"),
-            help:    document.querySelector("#helpDialog"),
             factions:document.querySelector("#factionsDialog"),
+            settings: document.querySelector("#settingsDialog"),
             servers: document.querySelector("#serversInformation"),
             shortcutCapture: document.querySelector("#shortcutCaptureDialog"),
-            changelog: document.querySelector("#changelogDialog"),
             layerInfo: document.querySelector("#layerInformation"),
             spawnCard: document.querySelector("#spawnCardInformation"),
         };
         this._changelogCache = null;
-        const { calc: calcInformation, weapon: weaponInformation, help: helpDialog, factions: factionsDialog, servers: serversInformation, layerInfo: layerInfoDialog } = this._dialogs;
+        const { calc: calcInformation, weapon: weaponInformation, factions: factionsDialog, servers: serversInformation, layerInfo: layerInfoDialog } = this._dialogs;
 
         this.threeDView = document.querySelector("#threeDView");
         this.simulation3D = new Squad3DSimulation(document.querySelector(".threeDViewport"));
+        // Settings dialog's "3D" tab mirrors the in-3D-view overlay card's own options -
+        // the show/hide toggles go through SquadSettings (see squadSettings.js), but
+        // there's no equivalent there for the texture <select>.
+        this.simulation3D.bindSettingsTextureSelect();
 
-        $(".btn-delete, .btn-undo, .btn-layer, .btn-layer-info, .returnBtn, #mapLayerMenu").hide();
+        document.querySelectorAll(".btn-delete, .btn-undo, .btn-layer, .btn-layer-info, .returnBtn, #mapLayerMenu, #layerSelector").forEach((el) => el.style.display = "none");
 
         this.ui = localStorage.getItem("data-ui");
 
@@ -978,32 +1178,30 @@ export default class SquadCalc {
 
         if (this.ui == 1) this.loadMapUIMode();
         else {
-            $(".returnBtn").show();
-            $(".weaponSelector").addClass("active");
+            document.querySelectorAll(".returnBtn").forEach((el) => el.style.removeProperty("display"));
+            document.querySelector(".weaponSelector").classList.add("active");
         }
 
         // Add Events listeners
 
         // LEGACY MODE
-        $("#mortar-location").on("input", () => { this.shoot("weapon"); });
-        $("#target-location").on("input",  () => { this.shoot("target"); });
-        $("#mortar-location").on("keypress", (event) => { this.filterInput(event); });
-        $("#target-location").on("keypress", (event) => { this.filterInput(event); });
-        $(document).on("input", ".friendlyname", (event) => { this.resizeInput(event.target); });
-        $(window).on("resize", () => { this.resizeInputsOnResize(); });
-        $(document).on("click", ".del", (event) => { this.removeSaves(event.target); });
-        $(document).on("click", ".savespan", (event) => { this.copySave($(event.target)); });
-        $(".savespan").on("click", (event) => { this.copySave(event); });
-        $("#savebutton").on("click",  () => { this.saveCalc(); });
-        $("#copy").on("click", (event) => { this.copyCalc(event); });
+        document.getElementById("mortar-location").addEventListener("input", () => { this.shoot("weapon"); });
+        document.getElementById("target-location").addEventListener("input",  () => { this.shoot("target"); });
+        document.getElementById("mortar-location").addEventListener("keypress", (event) => { this.filterInput(event); });
+        document.getElementById("target-location").addEventListener("keypress", (event) => { this.filterInput(event); });
+        document.addEventListener("input", (event) => { if (event.target.closest(".friendlyname")) this.resizeInput(event.target); });
+        window.addEventListener("resize", () => { this.resizeInputsOnResize(); });
+        document.addEventListener("click", (event) => { if (event.target.closest(".del")) this.removeSaves(event.target); });
+        document.addEventListener("click", (event) => { if (event.target.closest(".savespan")) this.copySave(event.target); });
+        document.querySelectorAll(".savespan").forEach((el) => el.addEventListener("click", (event) => { this.copySave(event); }));
+        document.getElementById("savebutton").addEventListener("click",  () => { this.saveCalc(); });
+        document.getElementById("copy").addEventListener("click", (event) => { this.copyCalc(event); });
 
         // MAP MODE
         this.closeDialogOnClickOutside(calcInformation);
         this.closeDialogOnClickOutside(weaponInformation);
         this.closeDialogOnClickOutside(serversInformation);
-        this.closeDialogOnClickOutside(helpDialog);
         this.closeDialogOnClickOutside(factionsDialog);
-        this.closeDialogOnClickOutside(this._dialogs.changelog);
         this.closeDialogOnClickOutside(layerInfoDialog);
         this.closeDialogOnClickOutside(this._dialogs.spawnCard);
 
@@ -1034,24 +1232,25 @@ export default class SquadCalc {
             overlay.style.display = "none";
         });
 
-        $(document).on("click", "#servers", () => {
+        document.addEventListener("click", (event) => {
+            if (!event.target.closest("#servers")) return;
             serverBrowserTooltips.hide();
             serverBrowserTooltips.disable();
             if (!this.squadServersBrowser) {
                 this.squadServersBrowser = new SquadServersBrowser();
                 this.squadServersBrowser.init();
             }
-            $("#serversInformation")[0].showModal();
+            document.getElementById("serversInformation").showModal();
 
             // Focus search input at the end
             const searchInput = document.getElementById("serverSearch");
             if (searchInput) searchInput.focus();
         });
 
-        $(document).on("favorites:changed", (_event, { favorites, servers }) => {
+        document.addEventListener("favorites:changed", ({ detail: { favorites, servers } }) => {
             const favoriteServers = (servers || []).filter(s => favorites.has(String(s.id)));
             if (favoriteServers.length === 0) {
-                $("#serverSelector").hide();
+                document.getElementById("serverSelector").style.display = "none";
                 return;
             }
             this.buildFavoriteServersDropdown(favoriteServers);
@@ -1061,7 +1260,175 @@ export default class SquadCalc {
             setTimeout(() => serverBrowserTooltips.enable(), 50);
         });
 
-        helpDialog.addEventListener("close", () => {
+        // Settings dialog
+        const settingsDialog = document.getElementById("settingsDialog");
+        settingsDialog.addEventListener("click", (event) => {
+            const tab = event.target.closest(".settings-tab");
+            if (!tab) return;
+            settingsDialog.querySelectorAll(".settings-tab").forEach((el) => el.classList.remove("active"));
+            tab.classList.add("active");
+            // Mobile top bar: bring the selected tab fully into view
+            tab.scrollIntoView({ block: "nearest", inline: "nearest" });
+            settingsDialog.querySelectorAll(".settings-panel").forEach((el) => el.classList.remove("active"));
+            settingsDialog.querySelector(`.settings-panel[data-panel="${tab.value}"]`)?.classList.add("active");
+        });
+        // Mobile top bar: touch-dragging scrolls it fine, but a mouse has no drag
+        // gesture and the scrollbar is hidden there - redirect the vertical wheel
+        // into horizontal scroll so it's still reachable without a touchscreen
+        const settingsTabs = settingsDialog.querySelector(".settings-tabs");
+        settingsTabs.addEventListener("wheel", (event) => {
+            if (settingsTabs.scrollWidth <= settingsTabs.clientWidth) return;
+            event.preventDefault();
+            settingsTabs.scrollLeft += event.deltaY;
+        });
+        // Range sliders: fill the track up to the thumb, and show a
+        // min / default / max scale with a tick at the default value 
+        // Labels map the input range linearly onto data-display-min/max (in %), like the old ticks did
+        const formatRange = (input, value) => {
+            const min = Number(input.min);
+            const max = Number(input.max);
+            const displayMin = Number(input.dataset.displayMin ?? min * 100);
+            const displayMax = Number(input.dataset.displayMax ?? max * 100);
+            const ratio = (value - min) / (max - min);
+            return `${Math.round(displayMin + ratio * (displayMax - displayMin))}%`;
+        };
+        const makeSpan = (className, text) => {
+            const span = document.createElement("span");
+            span.className = className;
+            span.setAttribute("aria-hidden", "true");
+            span.textContent = text;
+            return span;
+        };
+        const buildRangeScale = (input) => {
+            const min = Number(input.min);
+            const max = Number(input.max);
+            const def = Number(input.dataset.default ?? input.value);
+            const pos = (def - min) / (max - min);
+            const track = input.closest(".settings-range-track");
+            track.style.setProperty("--pos", pos);
+            track.appendChild(makeSpan("settings-range-tick", ""));
+            const scale = document.createElement("div");
+            scale.className = "settings-range-scale";
+            scale.setAttribute("aria-hidden", "true");
+            scale.appendChild(makeSpan("settings-range-min", formatRange(input, min)));
+            // Skip the default label when it sits on min or max, it would overlap
+            if (pos > 0 && pos < 1) scale.appendChild(makeSpan("settings-range-default", formatRange(input, def)));
+            scale.appendChild(makeSpan("settings-range-max", formatRange(input, max)));
+            track.appendChild(scale);
+        };
+        const updateRange = (input) => {
+            const percent = (input.value - input.min) / (input.max - input.min) * 100;
+            input.style.setProperty("--fill", `${percent}%`);
+        };
+        settingsDialog.querySelectorAll(".settings-range input[type=range]").forEach((input) => {
+            buildRangeScale(input);
+            updateRange(input);
+        });
+        settingsDialog.addEventListener("input", (event) => {
+            if (event.target.matches(".settings-range input[type=range]")) updateRange(event.target);
+        });
+        // Shortcuts tab (rebuilt after every change in openShortcutCapture())
+        this.initShortcutsPanel();
+
+        // Search: filter fields by label/hint text across every panel
+        const settingsSearch = document.getElementById("settingsSearch");
+        const settingsSearchClear = document.getElementById("settingsSearchClear");
+        // Give each panel a title (the tab label), only visible while searching
+        settingsDialog.querySelectorAll(".settings-panel").forEach((panel) => {
+            const tabLabel = settingsDialog.querySelector(`.settings-tab[value="${panel.dataset.panel}"] span[data-i18n]`);
+            const h2 = document.createElement("h2");
+            h2.className = "settings-panel-title";
+            h2.setAttribute("data-i18n", tabLabel.getAttribute("data-i18n"));
+            h2.textContent = tabLabel.textContent;
+            panel.prepend(h2);
+        });
+        const normalizeSearch = (str) => str.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+        const filterSettings = (query) => {
+            const q = normalizeSearch(query.trim());
+            settingsDialog.classList.toggle("settings-searching", q !== "");
+            if (!q) {
+                settingsDialog.querySelectorAll(".settings-hidden").forEach((el) => el.classList.remove("settings-hidden"));
+                settingsDialog.querySelectorAll(".settings-search-empty").forEach((el) => el.hidden = true);
+                return;
+            }
+            let total = 0;
+            settingsDialog.querySelectorAll(".settings-panel").forEach((panel) => {
+                let panelCount = 0;
+                panel.querySelectorAll(".settings-section").forEach((section) => {
+                    let sectionCount = 0;
+                    section.querySelectorAll(".settings-field").forEach((field) => {
+                        const text = Array.from(field.querySelectorAll("label, .settings-field-hint, .settings-search-text"))
+                            .map((el) => el.textContent).join("");
+                        const match = normalizeSearch(text).includes(q);
+                        field.classList.toggle("settings-hidden", !match);
+                        if (match) sectionCount++;
+                    });
+                    section.classList.toggle("settings-hidden", sectionCount === 0);
+                    panelCount += sectionCount;
+                });
+                panel.classList.toggle("settings-hidden", panelCount === 0);
+                total += panelCount;
+            });
+            settingsDialog.querySelectorAll(".settings-search-empty").forEach((el) => el.hidden = total > 0);
+        };
+        settingsSearch.addEventListener("input", () => {
+            settingsSearchClear.hidden = settingsSearch.value === "";
+            filterSettings(settingsSearch.value);
+        });
+        // Esc clears the search first, and only closes the dialog when it's already empty
+        settingsSearch.addEventListener("keydown", (event) => {
+            if (event.key === "Escape" && settingsSearch.value !== "") {
+                event.preventDefault();
+                settingsSearch.value = "";
+                settingsSearchClear.hidden = true;
+                filterSettings("");
+            }
+        });
+        settingsSearchClear.addEventListener("click", () => {
+            settingsSearch.value = "";
+            settingsSearch.focus();
+            settingsSearchClear.hidden = true;
+            filterSettings("");
+        });
+        // Picking a tab leaves search mode
+        settingsDialog.addEventListener("click", (event) => {
+            if (!event.target.closest(".settings-tab")) return;
+            if (settingsSearch.value === "") return;
+            settingsSearch.value = "";
+            settingsSearchClear.hidden = true;
+            filterSettings("");
+        });
+
+        // Changelog tab: render CHANGELOG.md on first open
+        settingsDialog.addEventListener("click", async (event) => {
+            if (!event.target.closest(".settings-tab[value=changelog]")) return;
+            const changelog = settingsDialog.querySelector(".settings-changelog");
+            if (changelog._loaded) return;
+            changelog._loaded = true;
+            if (!this._changelogCache) {
+                const { default: changelogMd } = await import("../../CHANGELOG.md");
+                this._changelogCache = marked.parse(changelogMd, { renderer: changelogRenderer });
+            }
+            changelog.innerHTML = this._changelogCache;
+            // Group each release (its h1 + everything until the next h1) into a card
+            Array.from(changelog.children).filter((el) => el.tagName === "H1").forEach((heading) => {
+                const release = document.createElement("article");
+                release.className = "settings-release";
+                heading.before(release);
+                const toMove = [heading];
+                let sib = heading.nextElementSibling;
+                while (sib && sib.tagName !== "H1") {
+                    toMove.push(sib);
+                    sib = sib.nextElementSibling;
+                }
+                toMove.forEach((el) => release.appendChild(el));
+            });
+        });
+
+        // About tab
+        document.getElementById("settingsAppVersion").textContent = `v${this.version}`;
+
+        settingsDialog.addEventListener("close", () => {
             setTimeout(() => settingsTooltips.enable(), 50);
         });
 
@@ -1078,7 +1445,7 @@ export default class SquadCalc {
             if (file) this.loadMapStateFromFile(file);
         });
 
-        $(".btn-delete").on("click", () => {
+        document.querySelector(".btn-delete").addEventListener("click", () => {
             this.minimap.deleteTargets();
             this.minimap.deleteMarkers();
             this.minimap.deleteArrows();
@@ -1087,8 +1454,8 @@ export default class SquadCalc {
             this.minimap.deletePolylines();
         });
 
-        $(".btn-download").on("click", () => { this.saveMapStateToFile(); });
-        $(".btn-upload").on("click", () => {
+        document.querySelector(".btn-download").addEventListener("click", () => { this.saveMapStateToFile(); });
+        document.querySelector(".btn-upload").addEventListener("click", () => {
             const input = document.createElement("input");
             input.type = "file";
             input.accept = ".squadcalc,.json";
@@ -1098,21 +1465,21 @@ export default class SquadCalc {
             };
             input.click();
         });
-        $(".btn-undo").on("click", () => { if (this.minimap.history.length > 0) this.minimap.history.at(-1).delete(); });
-        $(".btn-layer").on("click", () => { this.minimap.layer.toggleVisibility(); });
-        $(".btn-layer-info").on("click", () => {
+        document.querySelector(".btn-undo").addEventListener("click", () => { if (this.minimap.history.length > 0) this.minimap.history.at(-1).delete(); });
+        document.querySelector(".btn-layer").addEventListener("click", () => { this.minimap.layer.toggleVisibility(); });
+        document.querySelector(".btn-layer-info").addEventListener("click", () => {
             const layerData = this.minimap.layer?.layerData;
             if (!layerData) return;
 
             layerInfoTooltips.hide();
             layerInfoTooltips.disable();
 
-            $(".infLayerMap").text(layerData.Name ?? layerData.rawName ?? "");
-            $(".infLayerGamemode").text(layerData.gamemode ?? "");
-            $(".infLayerVersion").text(layerData.layerVersion ?? "");
-            $(".infLayerSize").text(layerData.mapSize ?? "");
-            $(".infLayerTeam1Tickets").text(layerData.teamConfigs?.team1?.tickets ?? "");
-            $(".infLayerTeam2Tickets").text(layerData.teamConfigs?.team2?.tickets ?? "");
+            document.querySelector(".infLayerMap").textContent = layerData.Name ?? layerData.rawName ?? "";
+            document.querySelector(".infLayerGamemode").textContent = layerData.gamemode ?? "";
+            document.querySelector(".infLayerVersion").textContent = layerData.layerVersion ?? "";
+            document.querySelector(".infLayerSize").textContent = layerData.mapSize ?? "";
+            document.querySelector(".infLayerTeam1Tickets").textContent = layerData.teamConfigs?.team1?.tickets ?? "";
+            document.querySelector(".infLayerTeam2Tickets").textContent = layerData.teamConfigs?.team2?.tickets ?? "";
 
             // The compact "unitType" token AdminChangeLayer/AdminSetNextLayer expect (e.g. "CombinedArms",
             // "Mechanized") only shows up for a faction's non-default subfactions, in teamConfigs.factions'
@@ -1131,29 +1498,29 @@ export default class SquadCalc {
                 const unit = allUnits.find((u) => u.unitObjectName === unitObjectName);
                 return unit ? compactType(unit.type) : "";
             };
-            const team1Faction = this.FACTION1_SELECTOR.val();
-            const team2Faction = this.FACTION2_SELECTOR.val();
+            const team1Faction = this.FACTION1_SELECTOR.value;
+            const team2Faction = this.FACTION2_SELECTOR.value;
             const factionUnitArgs = (team1Faction && team2Faction)
-                ? ` ${team1Faction}+${unitTypeOf("team1", this.UNIT1_SELECTOR.val())} ${team2Faction}+${unitTypeOf("team2", this.UNIT2_SELECTOR.val())}`
+                ? ` ${team1Faction}+${unitTypeOf("team1", this.UNIT1_SELECTOR.value)} ${team2Faction}+${unitTypeOf("team2", this.UNIT2_SELECTOR.value)}`
                 : "";
 
-            $(".layerCommandInput").val(`AdminSetNextLayer ${layerData.rawName}${factionUnitArgs}`);
-            $(".layerChangeCommandInput").val(`AdminChangeLayer ${layerData.rawName}${factionUnitArgs}`);
+            document.querySelector(".layerCommandInput").value = `AdminSetNextLayer ${layerData.rawName}${factionUnitArgs}`;
+            document.querySelector(".layerChangeCommandInput").value = `AdminChangeLayer ${layerData.rawName}${factionUnitArgs}`;
 
-            $(".layerShareUrlInput").val(this.buildShareUrl());
+            document.querySelector(".layerShareUrlInput").value = this.buildShareUrl();
 
-            $(".layerThumbnail")
-                .show()
-                .attr("src", `${process.env.API_URL}/img/thumbnails/${encodeURIComponent(layerData.rawName)}.webp`);
+            const thumbnail = document.querySelector(".layerThumbnail");
+            thumbnail.style.removeProperty("display");
+            thumbnail.setAttribute("src", `${process.env.API_URL}/img/thumbnails/${encodeURIComponent(layerData.rawName)}.webp`);
 
             layerInfoDialog.showModal();
         });
-        $(".btn-3d").on("click", () => {
-            if ($(".btn-3d").hasClass("locked")) return;
+        document.querySelector(".btn-3d").addEventListener("click", () => {
+            if (document.querySelector(".btn-3d").classList.contains("locked")) return;
             this.open3D();
         });
-        $(".threeDQuitButton").on("click", () => this.hide3D());
-        $(".threeDShareButton").on("click", () => {
+        document.querySelector(".threeDQuitButton").addEventListener("click", () => this.hide3D());
+        document.querySelector(".threeDShareButton").addEventListener("click", () => {
             // Builds the URL for the clipboard only, same as buildShareUrl() - the
             // sharer's own address bar isn't meant to change, just what gets copied.
             const params = new URLSearchParams(window.location.search);
@@ -1161,103 +1528,87 @@ export default class SquadCalc {
             navigator.clipboard.writeText(`${window.location.origin}${window.location.pathname}?${params.toString()}`);
             this.openToast("success", "copied", "");
         });
-        $(".layerCommandCopyBtn").on("click", (event) => {
-            const input = event.currentTarget.closest(".layerCommandRow").querySelector("input");
-            if (navigator.clipboard?.writeText) {
-                navigator.clipboard.writeText(input.value);
-            } else {
-                input.select();
-                document.execCommand("copy");
-            }
-            this.openToast("success", "copied", "");
+        document.querySelectorAll(".layerCommandCopyBtn").forEach((btn) => {
+            btn.addEventListener("click", (event) => {
+                const input = event.currentTarget.closest(".layerCommandRow").querySelector("input");
+                if (navigator.clipboard?.writeText) {
+                    navigator.clipboard.writeText(input.value);
+                } else {
+                    input.select();
+                    document.execCommand("copy");
+                }
+                this.openToast("success", "copied", "");
+            });
         });
-        $(".btn-drawingMode").on("click", () => { this.minimap.disableDrawingMode(); });
-        $(".btn-legacy").on("click", () => { if (this.ui !== 0) this.switchUI(); });
-        $("#factionsButton .factionBar-top").on("click", (e) => {
+        document.querySelector(".btn-drawingMode").addEventListener("click", () => { this.minimap.disableDrawingMode(); });
+        document.querySelector(".btn-legacy").addEventListener("click", () => { if (this.ui !== 0) this.switchUI(); });
+        document.querySelector("#factionsButton .factionBar-top").addEventListener("click", (e) => {
             e.stopPropagation();
-            $("#factionsButton").toggleClass("collapsed");
+            document.getElementById("factionsButton").classList.toggle("collapsed");
         });
-        $("#factionsButton button.btn-faction").on("click", () => { $("#factionsDialog")[0].showModal(); });
-        $(".btn-settings").on("click", () => {
-            settingsTooltips.hide();
-            settingsTooltips.disable();
-            helpDialog.showModal();
-        });
+        document.querySelector("#factionsButton button.btn-faction").addEventListener("click", () => { document.getElementById("factionsDialog").showModal(); });
+        document.querySelector(".btn-settings").addEventListener("click", () => this.openSettings());
 
-        $(document).on("click", "#openChangelog", async () => {
-            const changelogDialog = this._dialogs.changelog;
-            const contentEl = document.getElementById("changelogContent");
-            changelogDialog.showModal();
-            if (this._changelogCache) {
-                contentEl.innerHTML = this._changelogCache;
-                return;
-            }
-            const { default: changelogMd } = await import("../../CHANGELOG.md");
-            const html = marked.parse(changelogMd, { renderer: changelogRenderer });
-            this._changelogCache = html;
-            contentEl.innerHTML = html;
-        });
+        document.querySelector("#mapLayerMenu button.btn-session").addEventListener("click", () => {
+            if (document.querySelector(".btn-session").classList.contains("active")) {
 
-        $("#mapLayerMenu").find("button.btn-session").on("click", () => {
-            if ($(".btn-session").hasClass("active")) {
-                
                 // Quit session
                 if (this.session) {
                     this.session.ws.close();
                     this.session = false;
                 }
-                
+
                 // Update UI
-                $(".btn-session").removeClass("active");
+                document.querySelectorAll(".btn-session").forEach((el) => el.classList.remove("active"));
                 leaveSessionTooltips.disable();
                 createSessionTooltips.enable();
                 //this.openToast("error", "Session quit", "You have quit the session.");
-                
+
             } else {
                 // Create session
                 this.session = new SquadSession();
-                $(".btn-session").addClass("active");
+                document.querySelectorAll(".btn-session").forEach((el) => el.classList.add("active"));
                 createSessionTooltips.disable();
                 leaveSessionTooltips.enable();
             }
         });
 
 
-        $("#mapLayerMenu").find("button.layers").on("click", (event) => {
+        document.querySelectorAll("#mapLayerMenu button.layers").forEach((btn) => btn.addEventListener("click", (event) => {
 
-            if ($(event.currentTarget).hasClass("active")) { return; }
-            const VAL = $(event.currentTarget).attr("value");
+            if (event.currentTarget.classList.contains("active")) { return; }
+            const VAL = event.currentTarget.getAttribute("value");
 
             if (VAL === "helpmap") {
-                $(".btn-"+VAL).toggleClass("active");
+                document.querySelector(".btn-"+VAL).classList.toggle("active");
                 this.minimap.toggleHeatmap();
                 return;
             }
 
-            $("#mapLayerMenu").find(".layers").removeClass("active");
-            $(".btn-"+VAL).addClass("active");
+            document.querySelectorAll("#mapLayerMenu .layers").forEach((el) => el.classList.remove("active"));
+            document.querySelector(".btn-"+VAL).classList.add("active");
             this.updateUrlParams({ type: VAL === "basemap" ? null : VAL });
             localStorage.setItem("settings-map-mode", VAL);
             this.userSettings.layerMode = VAL;
             this.minimap.changeLayer();
-        });
+        }));
 
-        $("#mapLayerMenu").find("button.btn-helpmap").on("click", () => {
-            $(".btn-helpmap").toggleClass("active");
+        document.querySelector("#mapLayerMenu button.btn-helpmap").addEventListener("click", () => {
+            document.querySelector(".btn-helpmap").classList.toggle("active");
             this.minimap.toggleHeatmap();
         });
 
-        $("#mapLayerMenu").find("button.btn-hd").on("click", () => {
-            if ($(".btn-hd").hasClass("locked")) return;
-            const VAL = !$(".btn-hd").hasClass("active");
-            $(".btn-hd").toggleClass("active");
+        document.querySelector("#mapLayerMenu button.btn-hd").addEventListener("click", () => {
+            if (document.querySelector(".btn-hd").classList.contains("locked")) return;
+            const VAL = !document.querySelector(".btn-hd").classList.contains("active");
+            document.querySelector(".btn-hd").classList.toggle("active");
             this.userSettings.highQualityImages = VAL;
             localStorage.setItem("settings-highquality-images", +VAL);
             this.minimap.changeLayer();
         });
 
-        $(".fontSizeSelector input").on("change", (event) => {
-            this.userSettings.fontSize = Math.max(1, Math.min($(event.target).val(), 5));
+        document.querySelector(".fontSizeSelector input")?.addEventListener("change", (event) => {
+            this.userSettings.fontSize = Math.max(1, Math.min(event.target.value, 5));
             localStorage.setItem("settings-font-size", this.userSettings.fontSize);
             this.changeFontSize();
         });
@@ -1274,18 +1625,19 @@ export default class SquadCalc {
 
         if (this.hasMouse) {
 
-            $("#mapLayerMenu").find("button.btn-focus").on("click", () => {
-                $("header").hide();
-                $("#background").hide();
-                $("#mapLayerMenu").hide();
+            document.querySelector("#mapLayerMenu button.btn-focus").addEventListener("click", () => {
+                document.querySelector("header").style.display = "none";
+                document.getElementById("background").style.display = "none";
+                document.getElementById("mapLayerMenu").style.display = "none";
                 this.openToast("success", "focusMode", "enterToExit");
             });
 
-            $(document).on("keydown", (event) => this.handleKeydown(event));
+            this.quickSearch = new SquadQuickSearch(this);
+            document.addEventListener("keydown", (event) => this.handleKeydown(event));
 
 
         } else {
-            $(".btn-focus").hide();
+            document.querySelector(".btn-focus").style.display = "none";
         }
 
         this._countdown = null;
@@ -1310,33 +1662,29 @@ export default class SquadCalc {
                 navigator.clipboard.writeText(newUrl);
                 this.openToast("success", "copied", "");
             } else if (title === "tooltips:newVersion" && event.target.tagName !== "BUTTON") {
-                $("#openChangelog").trigger("click");
+                this.openSettings("changelog");
             }
         });
       
         weaponInformation.addEventListener("close", function(){
             // Remove listeners when closing weapon information to avoid stacking
-            $("input[type=radio][name=angleChoice]").off();
-            $(".moveToBtn").off();
+            // (handler refs stored on the elements by squadMarker.js's _handleClick)
+            document.querySelectorAll("input[type=radio][name=angleChoice]").forEach((el) => {
+                if (el._changeHandler) el.removeEventListener("change", el._changeHandler);
+            });
+            const moveToBtn = document.querySelector(".moveToBtn");
+            if (moveToBtn._clickHandler) moveToBtn.removeEventListener("click", moveToBtn._clickHandler);
         });
         
-        $("#canvasControls button").on("click", (event) => {
-            if ($(event.currentTarget).hasClass("active")){ return;}
-            $("#canvasControls > .active").first().removeClass("active");
-            $(event.currentTarget).addClass("active");
-            $(".sim.active").removeClass("active");
-            $("#"+$(event.currentTarget).val()).addClass("active");
-        });
+        document.querySelectorAll("#canvasControls button").forEach((btn) => btn.addEventListener("click", (event) => {
+            if (event.currentTarget.classList.contains("active")){ return;}
+            document.querySelector("#canvasControls > .active")?.classList.remove("active");
+            event.currentTarget.classList.add("active");
+            document.querySelector(".sim.active")?.classList.remove("active");
+            document.getElementById(event.currentTarget.value)?.classList.add("active");
+        }));
 
-        $("#settingsControls button").on("click", (event) => {
-            if ($(event.currentTarget).hasClass("active")){ return;}
-            $("#settingsControls > .active").first().removeClass("active");
-            $(event.currentTarget).addClass("active");
-            $(".panel.active").removeClass("active");
-            $("#"+$(event.currentTarget).val()).addClass("active");
-        });
 
-        $("#settingsControls button[value='panel4']").on("click", () => this.initShortcutsPanel());
 
         this.show();
     }
@@ -1348,16 +1696,32 @@ export default class SquadCalc {
         if (cur.has("map"))   params.set("map", cur.get("map"));
         if (cur.has("layer")) params.set("layer", cur.get("layer"));
 
-        const t1 = this.FACTION1_SELECTOR.val();
-        const u1 = this.UNIT1_SELECTOR.val();
-        const t2 = this.FACTION2_SELECTOR.val();
-        const u2 = this.UNIT2_SELECTOR.val();
+        const t1 = this.FACTION1_SELECTOR.value;
+        const u1 = this.UNIT1_SELECTOR.value;
+        const t2 = this.FACTION2_SELECTOR.value;
+        const u2 = this.UNIT2_SELECTOR.value;
         if (t1) params.set("team1", t1);
         if (u1) params.set("team1unit", u1);
         if (t2) params.set("team2", t2);
         if (u2) params.set("team2unit", u2);
 
         return `${window.location.origin}${window.location.pathname}?${params.toString()}`;
+    }
+
+    /**
+     * Open the settings dialog, optionally on a given tab
+     * @param {string} [tab] - value of a .settings-tab (e.g. "changelog", "mods")
+     */
+    openSettings(tab) {
+        const dialog = document.getElementById("settingsDialog");
+        settingsTooltips.hide();
+        settingsTooltips.disable();
+        if (!dialog.open) dialog.showModal();
+        // showModal() auto-focuses the first focusable descendant (the search box) absent
+        // an explicit autofocus target - on touch devices that pops the virtual keyboard
+        // immediately, so move focus back to the dialog itself there
+        if (!this.hasMouse) dialog.querySelector("#settingsSearch")?.blur();
+        if (tab) dialog.querySelector(`.settings-tab[value="${tab}"]`)?.click();
     }
 
     closeToast() {
@@ -1389,19 +1753,21 @@ export default class SquadCalc {
     }
 
     toggleFocusMode() {
-        if ($("header").is(":hidden")) {
-            $("header").show();
-            $("#mapLayerMenu").show();
-            $("#background").show();
-            if (this.minimap.layer && this.userSettings.enableFactions) {
-                $("#factionsButton").show();
+        const header = document.querySelector("header");
+        if (getComputedStyle(header).display === "none") {
+            header.style.removeProperty("display");
+            document.getElementById("mapLayerMenu").style.removeProperty("display");
+            document.getElementById("background").style.removeProperty("display");
+            if (this.minimap.layer) {
+                // #factionsButton's own stylesheet rule sets display:none - removeProperty wouldn't undo that
+                document.getElementById("factionsButton").style.display = "block";
             }
             this.closeToast();
         } else {
-            $("header").hide();
-            $("#background").hide();
-            $("#mapLayerMenu").hide();
-            $("#factionsButton").hide();
+            header.style.display = "none";
+            document.getElementById("background").style.display = "none";
+            document.getElementById("mapLayerMenu").style.display = "none";
+            document.getElementById("factionsButton").style.display = "none";
             this.openToast("success", "focusMode", "enterToExit");
         }
     }
@@ -1441,29 +1807,52 @@ export default class SquadCalc {
     }
 
     initShortcutsPanel() {
-        const tbody = $("#panel4 .shortcuts tbody");
-        tbody.empty();
+        const list = document.querySelector("#settingsDialog .settings-shortcuts");
+        const editIcon = "<svg class='settings-shortcut-edit' xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M12 20h9'/><path d='M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z'/></svg>";
+        list.replaceChildren();
 
         for (const { id, i18nKey } of SquadCalc.SHORTCUT_ACTIONS) {
-            const sc = this.shortcuts[id];
-            const isCustom = JSON.stringify(sc) !== JSON.stringify(SquadCalc.DEFAULT_SHORTCUTS[id]);
-            const $row = $(`
-                <tr class="shortcut-row${isCustom ? " is-custom" : ""}" data-action="${id}">
-                    <td class="shortcut-key-cell">${this.formatShortcutHTML(sc)}</td>
-                    <td class="arrow">→</td>
-                    <td class="shortcut-desc" data-i18n="${i18nKey}"></td>
-                    <td class="shortcut-edit">
-                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><path d="M362.7 19.3L314.3 67.7 444.3 197.7l48.4-48.4c25-25 25-65.5 0-90.5L453.3 19.3c-25-25-65.5-25-90.5 0zm-71 71L58.6 323.5c-10.4 10.4-18 23.3-22.2 37.4L1 481.2C-1.5 489.7 .8 498.8 7 505s15.3 8.5 23.7 6.1l120.3-35.4c14.1-4.2 27-11.8 37.4-22.2L421.7 220.3 291.7 90.3z"/></svg>
-                    </td>
-                </tr>
-            `);
-            $row.on("click", () => this.openShortcutCapture(id));
-            tbody.append($row);
+            const shortcut = this.shortcuts[id];
+            const isCustom = JSON.stringify(shortcut) !== JSON.stringify(SquadCalc.DEFAULT_SHORTCUTS[id]);
+
+            const row = document.createElement("button");
+            row.type = "button";
+            row.className = "settings-shortcut";
+            row.setAttribute("data-action", id);
+
+            const label = document.createElement("span");
+            label.className = "settings-shortcut-label settings-search-text";
+            label.setAttribute("data-i18n", i18nKey);
+            row.appendChild(label);
+
+            if (isCustom) {
+                const custom = document.createElement("span");
+                custom.className = "settings-shortcut-custom";
+                custom.setAttribute("data-i18n", "settings:shortcutCustom");
+                custom.textContent = "Custom";
+                row.appendChild(custom);
+            }
+
+            const keys = document.createElement("span");
+            keys.className = "settings-shortcut-keys";
+            keys.innerHTML = this.formatShortcutHTML(shortcut);
+            row.appendChild(keys);
+
+            row.insertAdjacentHTML("beforeend", editIcon);
+            row.addEventListener("click", () => this.openShortcutCapture(id));
+
+            const field = document.createElement("div");
+            field.className = "settings-field settings-shortcut-field";
+            field.appendChild(row);
+            list.appendChild(field);
         }
 
-        $("#panel4 .shortcuts [data-i18n]").each(function() {
-            this.textContent = i18next.t(this.dataset.i18n);
-        });
+        // On rebuilds (after a change) the language is already loaded, translate right away
+        if (i18next.isInitialized) {
+            list.querySelectorAll("[data-i18n]").forEach((el) => {
+                el.textContent = i18next.t(el.dataset.i18n);
+            });
+        }
     }
 
     openShortcutCapture(actionId) {
@@ -1556,10 +1945,17 @@ export default class SquadCalc {
 
     handleKeydown(event) {
 
-        const { calc, weapon, help, factions, servers, changelog } = this._dialogs;
-        if (weapon.open || calc.open || help.open || factions.open || servers.open || changelog.open || this.is3DOpen) return;
+        const { calc, weapon, settings, factions, servers } = this._dialogs;
+        if (weapon.open || calc.open || settings.open || factions.open || servers.open || this.is3DOpen) return;
 
-        if ($(event.target).is("input, textarea, select")) return;
+        if (this.ui == 1 && this.matchesShortcut(event, "quickSearch")) {
+            event.preventDefault();
+            if (this.quickSearch.isOpen) this.quickSearch.close();
+            else this.quickSearch.open();
+            return;
+        }
+
+        if (event.target.matches("input, textarea, select")) return;
 
         if (this.matchesShortcut(event, "switchUI")) {
             event.preventDefault();
@@ -1570,11 +1966,11 @@ export default class SquadCalc {
         if (this.matchesShortcut(event, "toggleMap")) {
             if (this.minimap.activeMap.singleLayer) return;
             const layers = ["topomap", "terrainmap", "basemap"];
-            const currentLayer = $("#mapLayerMenu .layers.active").attr("value") || "basemap";
+            const currentLayer = document.querySelector("#mapLayerMenu .layers.active")?.getAttribute("value") || "basemap";
             const nextIndex = (layers.indexOf(currentLayer) + 1) % layers.length;
             const nextLayer = layers[nextIndex];
-            $("#mapLayerMenu").find(".layers").removeClass("active");
-            $(".btn-" + nextLayer).addClass("active");
+            document.querySelectorAll("#mapLayerMenu .layers").forEach((el) => el.classList.remove("active"));
+            document.querySelector(".btn-" + nextLayer).classList.add("active");
             this.updateUrlParams({ type: nextLayer === "basemap" ? null : nextLayer });
             localStorage.setItem("settings-map-mode", nextLayer);
             this.userSettings.layerMode = nextLayer;
@@ -1644,7 +2040,7 @@ export default class SquadCalc {
         document.body.style.visibility = "visible";
         setTimeout(() => this.minimap.changeLayer(), 800);
         setTimeout(() => {
-            $("#loader").fadeOut(500, () => this.showNewVersionToast());
+            fadeOut(document.getElementById("loader"), 500, () => this.showNewVersionToast());
         }, 1800);
     }
 
@@ -1666,18 +2062,20 @@ export default class SquadCalc {
 
         if (this.ui == 0) {
             this.loadMapUIMode();
-            $(".returnBtn").hide();
-            if (this.minimap.hasMarkers()) $(".btn-delete, .btn-undo").show();
+            document.querySelectorAll(".returnBtn").forEach((el) => el.style.display = "none");
+            if (this.minimap.hasMarkers()) {
+                document.querySelectorAll(".btn-delete, .btn-undo").forEach((el) => el.style.removeProperty("display"));
+            }
             return;
         }
 
-        $(".returnBtn").show();
-        $("#map_ui").addClass("hidden");
-        $("#classic_ui").removeClass("hidden");
-        $("header").removeClass("ui");
-        $("#mapLayerMenu").hide();
-        $("#layerSelector").hide();
-        $(".weaponSelector").addClass("active");
+        document.querySelectorAll(".returnBtn").forEach((el) => el.style.removeProperty("display"));
+        document.getElementById("map_ui").classList.add("hidden");
+        document.getElementById("classic_ui").classList.remove("hidden");
+        document.querySelector("header").classList.remove("ui");
+        document.getElementById("mapLayerMenu").style.display = "none";
+        document.getElementById("layerSelector").style.display = "none";
+        document.querySelector(".weaponSelector").classList.add("active");
         this.ui = 0;
         localStorage.setItem("data-ui", 0);
 
@@ -1705,13 +2103,13 @@ export default class SquadCalc {
     }
 
     loadMapUIMode(){
-        $("#classic_ui").addClass("hidden");
-        $("#map_ui").removeClass("hidden");
-        $("header").addClass("ui");
-        $("#mapLayerMenu").show();
-        if (this.LAYER_SELECTOR.find("option").length > 1) $("#layerSelector").show();
+        document.getElementById("classic_ui").classList.add("hidden");
+        document.getElementById("map_ui").classList.remove("hidden");
+        document.querySelector("header").classList.add("ui");
+        document.getElementById("mapLayerMenu").style.removeProperty("display");
+        if (this.LAYER_SELECTOR.options.length > 1) document.getElementById("layerSelector").style.removeProperty("display");
         if (this.minimap.activeWeaponsMarkers.getLayers().length === 0) {
-            $(".weaponSelector").removeClass("active animate__fadeIn");
+            document.querySelector(".weaponSelector").classList.remove("active", "animate__fadeIn");
         }
         this.ui = 1;
         localStorage.setItem("data-ui", 1);
@@ -1722,29 +2120,27 @@ export default class SquadCalc {
      * save current weapon into browser cache
      */
     changeWeapon() {
-        const WEAPON = this.WEAPON_SELECTOR.val();
+        const WEAPON = this.WEAPON_SELECTOR.value;
 
         localStorage.setItem("data-weapon", WEAPON);
         this.activeWeapon = WEAPONS[WEAPON];
     
         if (this.activeWeapon.shells.length > 1) {
-            $("#ammoSelector").show();
+            document.getElementById("ammoSelector").style.removeProperty("display");
         } else {
-            $("#ammoSelector").hide();
+            document.getElementById("ammoSelector").style.display = "none";
         }
 
         // Load SHELL_SELECTOR with weapon.shells
-        this.SHELL_SELECTOR.empty();    
-        this.activeWeapon.shells.forEach((shell, index) => {
-            this.SHELL_SELECTOR.append(`
-                <option data-i18n=weapons:${shell.name} value=${index}>
-                    ${i18next.t("weapons:" + shell.name)}
-                </option>`
-            );
-        });
-        this.SHELL_SELECTOR.val(0).trigger("change");
+        const shellChoices = this.activeWeapon.shells.map((shell, index) => ({
+            value: String(index),
+            label: i18next.t("weapons:" + shell.name),
+            selected: index === 0,
+        }));
+        this.shellSelect.setChoices(shellChoices, "value", "label", true, true, true);
+        triggerChange(this.SHELL_SELECTOR, true);
 
-        $("#mortarImg").attr("src", `/img/weapons/${this.activeWeapon.name}.webp`);
+        document.getElementById("mortarImg").setAttribute("src", `/img/weapons/${this.activeWeapon.name}.webp`);
         
         this.shoot();
     
@@ -1762,7 +2158,7 @@ export default class SquadCalc {
     getWeapon() {
         let weapon = localStorage.getItem("data-weapon");
         if (weapon === null || isNaN(weapon) || weapon === "") { weapon = 0; }
-        $(".dropbtn2").val(weapon);
+        this.weaponSelect.setChoiceByValue(String(weapon));
         this.changeWeapon();
     }
 
@@ -1771,29 +2167,29 @@ export default class SquadCalc {
      * @returns {target} elevation + bearing
      */
     shoot(inputChanged = "") {
-        const MORTAR_LOC = $("#mortar-location");
-        const TARGET_LOC = $("#target-location");
-        const a = MORTAR_LOC.val();
-        const b = TARGET_LOC.val();
+        const MORTAR_LOC = document.getElementById("mortar-location");
+        const TARGET_LOC = document.getElementById("target-location");
+        const a = MORTAR_LOC.value;
+        const b = TARGET_LOC.value;
         let aPos;
         let bPos;
 
         this.resetCalc();
 
         // store current cursor positions on input
-        let startA = MORTAR_LOC[0].selectionStart;
-        let startB = TARGET_LOC[0].selectionStart;
+        let startA = MORTAR_LOC.selectionStart;
+        let startB = TARGET_LOC.selectionStart;
 
         // format keypads
-        MORTAR_LOC.val(this.formatKeyPad(a));
-        TARGET_LOC.val(this.formatKeyPad(b));
+        MORTAR_LOC.value = this.formatKeyPad(a);
+        TARGET_LOC.value = this.formatKeyPad(b);
 
         // If keypads are imprecises, do nothing
         if (a.length < 3 || b.length < 3) {
             // disable tooltip and copy function
-            $("#copy").removeClass("copy");
-            $("#bearingNum").html("xxx");
-            $("#elevationNum").html("xxxx");
+            document.getElementById("copy").classList.remove("copy");
+            document.getElementById("bearingNum").innerHTML = "xxx";
+            document.getElementById("elevationNum").innerHTML = "xxxx";
             return 1;
         }
 
@@ -1842,12 +2238,12 @@ export default class SquadCalc {
         animateCalc(bearing.toFixed(1), 500, "bearingNum");
         animateCalc(elevation.toFixed(this.activeWeapon.elevationPrecision), 500, "elevationNum");
 
-        if (this.activeWeapon.name != "Mortar" && this.activeWeapon.name != "UB-32") $("#highlow").addClass("active");
-        if (this.activeWeapon.getAngleType() === -1) $("#highlowicon").css({ transform: "rotate(0deg)"});
-        else $("#highlowicon").css({transform: "rotate(180deg)"});
+        if (this.activeWeapon.name != "Mortar" && this.activeWeapon.name != "UB-32") document.getElementById("highlow").classList.add("active");
+        if (this.activeWeapon.getAngleType() === -1) document.getElementById("highlowicon").style.transform = "rotate(0deg)";
+        else document.getElementById("highlowicon").style.transform = "rotate(180deg)";
 
         // show actions button
-        $("#savebutton").removeClass("hidden");
+        document.getElementById("savebutton").classList.remove("hidden");
     }
 
 
@@ -1879,20 +2275,24 @@ export default class SquadCalc {
      */
     showError(msg, issue) {
 
-        if (issue === "mortar") $("#mortar-location").addClass("error2");
-        else if (issue === "target") $("#target-location").addClass("error2");
-        else $("#target-location, #mortar-location").addClass("error2");
+        if (issue === "mortar") document.getElementById("mortar-location").classList.add("error2");
+        else if (issue === "target") document.getElementById("target-location").classList.add("error2");
+        else document.querySelectorAll("#target-location, #mortar-location").forEach((el) => el.classList.add("error2"));
 
         // Rework the #setting div to display a single message
-        $("#bearing").addClass("hidden").removeClass("pure-u-10-24");
-        $("#elevation").addClass("hidden").removeClass("pure-u-10-24");
-        $("#errorMsg").removeClass("pure-u-4-24").addClass("pure-u-1").addClass("errorMsg");
-        $("#errorMsg").html(msg);
+        document.getElementById("bearing").classList.add("hidden");
+        document.getElementById("bearing").classList.remove("pure-u-10-24");
+        document.getElementById("elevation").classList.add("hidden");
+        document.getElementById("elevation").classList.remove("pure-u-10-24");
+        const errorMsg = document.getElementById("errorMsg");
+        errorMsg.classList.remove("pure-u-4-24");
+        errorMsg.classList.add("pure-u-1", "errorMsg");
+        errorMsg.innerHTML = msg;
 
         // remove the pointer cursor & tooltip
-        $("#copy").removeClass("copy");
-        $("#settings").css({ "border-color": "var(--main-color)" });
-        animateCSS($("#settings"), "shakeX");
+        document.getElementById("copy").classList.remove("copy");
+        document.getElementById("settings").style.borderColor = "var(--main-color)";
+        animateCSS(document.getElementById("settings"), "shakeX");
     }
 
 
@@ -1902,32 +2302,38 @@ export default class SquadCalc {
     resetCalc() {
 
         // First, reset any errors
-        $("#settings").css({ "border-color": "#fff" });
-        $("#target-location").removeClass("error2");
-        $("#mortar-location").removeClass("error2");
+        document.getElementById("settings").style.borderColor = "#fff";
+        document.getElementById("target-location").classList.remove("error2");
+        document.getElementById("mortar-location").classList.remove("error2");
 
         // prepare result divs
-        $("#bearing").removeClass("hidden").addClass("pure-u-10-24");
-        $("#elevation").removeClass("hidden").addClass("pure-u-10-24");
-        $("#errorMsg").addClass("pure-u-4-24").removeClass("errorMsg").removeClass("pure-u-1").html("-");
-        $("#savebutton").addClass("hidden");
-        $("#highlow").removeClass("active");
+        document.getElementById("bearing").classList.remove("hidden");
+        document.getElementById("bearing").classList.add("pure-u-10-24");
+        document.getElementById("elevation").classList.remove("hidden");
+        document.getElementById("elevation").classList.add("pure-u-10-24");
+        const errorMsg = document.getElementById("errorMsg");
+        errorMsg.classList.add("pure-u-4-24");
+        errorMsg.classList.remove("errorMsg", "pure-u-1");
+        errorMsg.innerHTML = "-";
+        document.getElementById("savebutton").classList.add("hidden");
+        document.getElementById("highlow").classList.remove("active");
 
         // draw pointer cursor on results
-        $("#copy").addClass("copy");
+        document.getElementById("copy").classList.add("copy");
     }
 
     /**
      * Copy Saved calcs to clipboard
      */
-    copySave(COPY_ZONE) {
+    copySave(copyZone) {
         let text2copy;
+        const prev = copyZone.previousElementSibling;
 
-        if (COPY_ZONE.prev().val().length === 0) text2copy = COPY_ZONE.prev().attr("placeholder").trim() + COPY_ZONE.text().trim();
-        else text2copy = COPY_ZONE.prev().val().trim() + COPY_ZONE.text().trim();
+        if (prev.value.length === 0) text2copy = prev.getAttribute("placeholder").trim() + copyZone.textContent.trim();
+        else text2copy = prev.value.trim() + copyZone.textContent.trim();
 
         navigator.clipboard.writeText(text2copy);
-        animateCSS(COPY_ZONE.parent(), "headShake");
+        animateCSS(copyZone.parentElement, "headShake");
     }
 
     /**
@@ -1939,7 +2345,7 @@ export default class SquadCalc {
         const TEXTPARTS = [];
 
         // If empty string, return
-        if (text.length === 0) { return; }
+        if (text.length === 0) { return ""; }
 
         const TEXTND = text.toUpperCase().split("-").join("");
         TEXTPARTS.push(TEXTND.slice(0, 3));
@@ -1959,7 +2365,7 @@ export default class SquadCalc {
      *  * @param {object} a - saved calcs to remove
      */
     removeSaves(a) {
-        if ($(".saved_list p").length === 1) { $("#saved").addClass("hidden"); }
+        if (document.querySelectorAll(".saved_list p").length === 1) { document.getElementById("saved").classList.add("hidden"); }
         a.closest("p").remove();
     }
 
@@ -1972,10 +2378,10 @@ export default class SquadCalc {
      * @param {string} inputChanged - "mortar" or "target"
      */
     setCursor(startA, startB, a, b, inputChanged) {
-        const MORTAR_LOC = $("#mortar-location");
-        const TARGET_LOC = $("#target-location");
-        const MORTAR_LENGTH = MORTAR_LOC.val().length;
-        const TARGET_LENGTH = TARGET_LOC.val().length;
+        const MORTAR_LOC = document.getElementById("mortar-location");
+        const TARGET_LOC = document.getElementById("target-location");
+        const MORTAR_LENGTH = MORTAR_LOC.value.length;
+        const TARGET_LENGTH = TARGET_LOC.value.length;
 
         a = a.length;
         b = b.length;
@@ -1987,12 +2393,12 @@ export default class SquadCalc {
 
         if (startA >= 3) startA += (a > MORTAR_LENGTH) ? -1 : 1;
         if (startB >= 3) startB += (b > TARGET_LENGTH) ? -1 : 1;
-        
-        if (inputChanged === "weapon") MORTAR_LOC[0].setSelectionRange(startA, startA);
-        else if (inputChanged === "target") TARGET_LOC[0].setSelectionRange(startB, startB);
+
+        if (inputChanged === "weapon") MORTAR_LOC.setSelectionRange(startA, startA);
+        else if (inputChanged === "target") TARGET_LOC.setSelectionRange(startB, startB);
         else {
-            MORTAR_LOC[0].setSelectionRange(startA, startA);
-            TARGET_LOC[0].setSelectionRange(startB, startB);
+            MORTAR_LOC.setSelectionRange(startA, startA);
+            TARGET_LOC.setSelectionRange(startB, startB);
         }
     }
 
@@ -2004,15 +2410,16 @@ export default class SquadCalc {
      */
     resizeInput(i) {
         const content = i.value.length === 0 ? i.placeholder : i.value;
-        $("#ruler").text(content); // Use text() to escape content safely
-        i.style.width = `${$("#ruler").width() * 1.05}px`;
+        const ruler = document.getElementById("ruler");
+        ruler.textContent = content; // Use textContent to escape content safely
+        i.style.width = `${ruler.getBoundingClientRect().width * 1.05}px`;
     }
 
     /**
      * Resize every saved name
      */
     resizeInputsOnResize() {
-        $(".saved_list :input").each((_, element) => { this.resizeInput($(element)[0]); });
+        document.querySelectorAll(".saved_list input, .saved_list textarea, .saved_list select, .saved_list button").forEach((element) => { this.resizeInput(element); });
     }
 
 
@@ -2021,13 +2428,18 @@ export default class SquadCalc {
      */
     saveCalc() {
 
-        if ($(".saved_list p").length === 4) $(".saved_list p").first().remove();
-        
-        $(".saved_list").append(
+        const savedList = document.querySelector(".saved_list");
+        if (savedList.querySelectorAll("p").length === 4) savedList.querySelector("p").remove();
+
+        const targetLocationValue = document.getElementById("target-location").value;
+        const bearingNumText = document.getElementById("bearingNum").textContent;
+        const elevationNumText = document.getElementById("elevationNum").textContent;
+
+        savedList.insertAdjacentHTML("beforeend",
             `<p class=savedrow>
-                <input maxlength=20 spellcheck=false placeholder="${$("#target-location").val()}" class=friendlyname></input>
-                <span class=savespan> 
-                    ➜ ${$("#bearingNum").text()} - ${$("#elevationNum").text()}
+                <input maxlength=20 spellcheck=false placeholder="${targetLocationValue}" class=friendlyname></input>
+                <span class=savespan>
+                    ➜ ${bearingNumText} - ${elevationNumText}
                 </span>
                 <span class="del">
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><path d="M256 512A256 256 0 1 0 256 0a256 256 0 1 0 0 512zM160 128l41.4 0 11.3-11.3c3-3 7.1-4.7 11.3-4.7l64 0c4.2 0 8.3 1.7 11.3 4.7L310.6 128l41.4 0c8.8 0 16 7.2 16 16s-7.2 16-16 16l-192 0c-8.8 0-16-7.2-16-16s7.2-16 16-16zm0 64l192 0L338.4 354.7c-1.4 16.6-15.2 29.3-31.9 29.3l-101.1 0c-16.6 0-30.5-12.8-31.9-29.3L160 192z"/></svg>
@@ -2035,12 +2447,14 @@ export default class SquadCalc {
             </p>`
         );
 
-        // resize the inserted input according the the placeholder length 
-        $(".saved_list p").find("input").last().width(`${$("#target-location").val().length * 1.2}ch`);
+        // resize the inserted input according the the placeholder length
+        const savedInputs = savedList.querySelectorAll("p input");
+        savedInputs[savedInputs.length - 1].style.width = `${targetLocationValue.length * 1.2}ch`;
 
         // display it
-        $("#saved").removeClass("hidden");
-        animateCSS($(".saved_list p").last(), "fadeInDown");
+        document.getElementById("saved").classList.remove("hidden");
+        const savedRows = document.querySelectorAll(".saved_list p");
+        animateCSS(savedRows[savedRows.length - 1], "fadeInDown");
         tooltip_save.disable();
     }
 
@@ -2049,17 +2463,17 @@ export default class SquadCalc {
      * @param {event} event - click event that triggered copy
      */
     copyCalc(event) {
-        
+
         // If calcs aren't ready, do nothing
-        if (!$(".copy").hasClass("copy")) return 1;
+        if (!document.querySelector(".copy").classList.contains("copy")) return 1;
 
         if (event.target.id === "highlowicon" || event.target.id === "highlow") {
-            if ($("#highlow").hasClass("active")) this.changeHighLow();
+            if (document.getElementById("highlow").classList.contains("active")) this.changeHighLow();
             return 1;
         }
 
-        animateCSS($(".copy"), "headShake");
-        navigator.clipboard.writeText(`${$("#target-location").val()} ➜ ${$("#bearingNum").text()} - ${$("#elevationNum").text()}`);
+        animateCSS(document.querySelector(".copy"), "headShake");
+        navigator.clipboard.writeText(`${document.getElementById("target-location").value} ➜ ${document.getElementById("bearingNum").textContent} - ${document.getElementById("elevationNum").textContent}`);
         this.openToast("success", "copied", "");
 
     }
@@ -2068,7 +2482,7 @@ export default class SquadCalc {
      * Toggle high/low angles
      */
     changeHighLow(){
-        const transformValue = $("#highlowicon").css("transform");
+        const transformValue = getComputedStyle(document.getElementById("highlowicon")).transform;
         if (transformValue === "none" || transformValue === "matrix(1, 0, 0, 1, 0, 0)") this.activeWeapon.angleType = "low";
         else this.activeWeapon.angleType = "high";
         this.shoot();
@@ -2132,11 +2546,11 @@ export default class SquadCalc {
         const rectangles = [];
         const draws = [];
         const hexs = [];
-        const activeWeapon = this.WEAPON_SELECTOR.val();
-        const activeMap = this.MAP_SELECTOR.val();
-        const activeLayer = this.LAYER_SELECTOR.val();
-        const team1 = [this.FACTION1_SELECTOR.val(), this.UNIT1_SELECTOR.val()];
-        const team2 = [this.FACTION2_SELECTOR.val(), this.UNIT2_SELECTOR.val()];
+        const activeWeapon = this.WEAPON_SELECTOR.value;
+        const activeMap = this.MAP_SELECTOR.value;
+        const activeLayer = this.LAYER_SELECTOR.value;
+        const team1 = [this.FACTION1_SELECTOR.value, this.UNIT1_SELECTOR.value];
+        const team2 = [this.FACTION2_SELECTOR.value, this.UNIT2_SELECTOR.value];
         const teams = [team1, team2];
         const selectedFlags = [];
         const version = this.version;
@@ -2202,7 +2616,8 @@ export default class SquadCalc {
                 const data = JSON.parse(event.target.result);
                 console.debug("Parsed JSON:", data);
 
-                $(".dropbtn").val(data.activeMap).trigger($.Event("change", { broadcast: true }));
+                this.mapSelect.setChoiceByValue(String(data.activeMap));
+                triggerChange(this.MAP_SELECTOR, true);
 
                 data.markers.forEach(marker => { this.minimap.createMarker(new LatLng(marker.lat, marker.lng), marker.team, marker.category, marker.icon, marker.uid); });
                 data.arrows.forEach(arrow => { new MapArrow(this.minimap, arrow.color, arrow.latlngs[0], arrow.latlngs[1], arrow.uid); });
@@ -2210,17 +2625,18 @@ export default class SquadCalc {
                 data.rectangles.forEach(rectangle => { new MapRectangle(this.minimap, rectangle.color, rectangle.bounds._southWest, rectangle.bounds._northEast, rectangle.uid); });
                 data.draws.forEach(draw => { new MapDrawing(this.minimap, draw.color, draw.latlngs, draw.uid).finalize(false); });
 
-                $(document).one("heightmap:loaded", () => {
+                document.addEventListener("heightmap:loaded", () => {
                     if (Array.isArray(data.weapons) && data.weapons.length > 0) {
                         data.weapons.forEach(weapon => { this.minimap.createWeapon(new LatLng(weapon.lat, weapon.lng)); });
                         data.targets.forEach(target => { this.minimap.createTarget(new LatLng(target.lat, target.lng), false); });
                     }
                     this.openToast("success", "importSuccess", "");
-                });
+                }, { once: true });
 
-                $(document).one("layers:loaded", () => {
-                    this.LAYER_SELECTOR.val(data.activeLayer).trigger($.Event("change", { broadcast: true }));
-                    $(document).one("layer:loaded", () => {
+                document.addEventListener("layers:loaded", () => {
+                    this.layerSelect.setChoiceByValue(String(data.activeLayer));
+                    triggerChange(this.LAYER_SELECTOR, true);
+                    document.addEventListener("layer:loaded", () => {
                         data.selectedFlags.forEach(flag => {
                             this.minimap.layer.flags.forEach((layerFlag) => {
                                 if (layerFlag.objectName != flag) return;
@@ -2228,12 +2644,16 @@ export default class SquadCalc {
                                 this.minimap.layer._handleFlagClick(layerFlag);
                             });
                         });
-                        this.FACTION1_SELECTOR.val(data.teams[0][0]).trigger($.Event("change", { broadcast: false }));
-                        this.FACTION2_SELECTOR.val(data.teams[1][0]).trigger($.Event("change", { broadcast: false }));
-                        this.UNIT1_SELECTOR.val(data.teams[0][1]).trigger($.Event("change", { broadcast: false }));
-                        this.UNIT2_SELECTOR.val(data.teams[1][1]).trigger($.Event("change", { broadcast: false }));
-                    });
-                });
+                        this.FACTION1_SELECTOR.value = data.teams[0][0];
+                        triggerChange(this.FACTION1_SELECTOR, false);
+                        this.FACTION2_SELECTOR.value = data.teams[1][0];
+                        triggerChange(this.FACTION2_SELECTOR, false);
+                        this.UNIT1_SELECTOR.value = data.teams[0][1];
+                        triggerChange(this.UNIT1_SELECTOR, false);
+                        this.UNIT2_SELECTOR.value = data.teams[1][1];
+                        triggerChange(this.UNIT2_SELECTOR, false);
+                    }, { once: true });
+                }, { once: true });
             } catch (err) {
                 console.debug("Not valid JSON", err);
                 this.openToast("error", "fileNotSupported", "");

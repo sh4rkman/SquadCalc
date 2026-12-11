@@ -84,19 +84,23 @@ export const checkApiHealth = async () => {
             const data = await response.json();
             if (data.status === "OK") {
                 console.log(`Connected to ${process.env.API_URL}`);
-                if (data.version) $("#gameDataVersion").text(`Squad v${data.version}`);
+                if (data.version) document.getElementById("settingsGameDataVersion").textContent = `Squad v${data.version}`;
                 App.layerCounts = data.layers || {};
-                App._renderModTiles();
+                App._renderMods();
                 App.applyUrlIntent();
             }
         } else {
             console.error("Not connected to SquadCalc API");
-            $("#gameDataVersion").text("Disconnected from API").addClass("error");
+            const el = document.getElementById("settingsGameDataVersion");
+            el.textContent = "Disconnected from API";
+            el.classList.add("error");
         }
     } catch (error) {
         console.error("[API] Not connected to SquadCalc API");
         console.debug("[API]", error);
-        $("#gameDataVersion").text("Disconnected from API").addClass("error");
+        const el = document.getElementById("settingsGameDataVersion");
+        el.textContent = "Disconnected from API";
+        el.classList.add("error");
     }
 };
 
@@ -147,6 +151,21 @@ export async function fetchLayersByMap(mapName, mods = []) {
         console.debug("[API] Error fetching layers data:", error);
         throw error;
     }
+}
+
+let allLayersPromise = null;
+
+/**
+ * Fetch every map's layer list once (all mods included), shared by every caller
+ * @returns {Promise<Object>} Layers keyed by lowercase map name: { [map]: [{ rawName, shortName, mod }] }
+ */
+export function fetchAllLayers() {
+    allLayersPromise ??= fetch(`${process.env.API_URL}/get/layers/all`, { headers: { "X-App-Version": App.version } })
+        .then((response) => {
+            if (!response.ok) throw new Error("[API] Network response was not ok");
+            return response.json();
+        });
+    return allLayersPromise;
 }
 
 /**

@@ -14,8 +14,29 @@ let connectionInterval = null;
  */
 export async function initWebSocket() {
     if (process.env.SMO_WEBSOCKET != "true") return;
+    if (!App.userSettings.smo) return;
     if (isConnecting) return;
     startConnectionAttempts();
+}
+
+/**
+ * Stops any connection attempts/open sockets, called when the user disables
+ * the SquadMortarOverlay setting so the browser stops pinging 127.0.0.1
+ */
+export function stopWebSocket() {
+    isConnecting = false;
+    cleanup();
+    document.querySelector(".btn-hd").disabled = false;
+    setStatusBadge(false);
+}
+
+/**
+ * Reflects the connection state on the settings checkbox's status badge
+ * ("Connecting..." / "Connected")
+ * @param {boolean} connected
+ */
+function setStatusBadge(connected) {
+    document.getElementById("smoStatusBadge")?.classList.toggle("connected", connected);
 }
 
 /**
@@ -58,15 +79,16 @@ async function setupWebSockets() {
             App.openToast("success", "connectedTo", "squadMortarOverlay");
             isConnecting = false;
             clearInterval(connectionInterval);
+            setStatusBadge(true);
 
             // HD Maps are not compatible with squadmortaroverlay
-            if ($(".btn-hd").hasClass("active")) {
+            if (document.querySelector(".btn-hd").classList.contains("active")) {
                 App.userSettings.highQualityImages = false;
-                $(".btn-hd").removeClass("active");
+                document.querySelector(".btn-hd").classList.remove("active");
                 App.minimap.spin(false);
                 App.minimap.changeLayer();
             }
-            $(".btn-hd").prop("disabled", true);
+            document.querySelector(".btn-hd").disabled = true;
         });
 
         socketMap.addEventListener("message", async (event) => {
@@ -108,7 +130,8 @@ async function setupWebSockets() {
  * Handles WebSocket disconnection events
  */
 function handleDisconnect() {
-    $(".btn-hd").prop("disabled", false);
+    document.querySelector(".btn-hd").disabled = false;
+    setStatusBadge(false);
     startConnectionAttempts();
 }
 

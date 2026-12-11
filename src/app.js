@@ -1,8 +1,7 @@
 // Node Modules
 import "purecss/build/pure-min.css";
 import "purecss/build/grids-responsive-min.css";
-import "select2/dist/css/select2.min.css";
-import "select2/dist/js/select2.min.js";
+import "choices.js/public/assets/styles/choices.css";
 import "animate.css";
 import "leaflet/dist/leaflet.css";
 
@@ -23,8 +22,10 @@ import "./components/dialogs/servers.scss";
 
 import "./components/shared/_tooltips.scss";
 import "./components/shared/_responsive.scss";
+import "./components/shared/snow.scss";
 
 import "./components/contextMenu/contextMenu.scss";
+import "./components/search/quickSearch.scss";
 
 
 // JS

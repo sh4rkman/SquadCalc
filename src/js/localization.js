@@ -1,16 +1,46 @@
 import i18next from "i18next";
 import HttpApi from "i18next-http-backend";
+import Choices from "choices.js";
 import { App } from "../app.js";
 import pkg from "../../package.json";
 const { version } = pkg;
+
+// Flag icon (public/img/lang/<code>.svg) per supported language code - emoji flags fall
+// back to plain two-letter text on Windows (no flag glyphs in its emoji font), so these are
+// rendered as actual images instead. "uk" is the Ukrainian language, not the UK.
+const LANG_FLAGS = {
+    en: "gb",
+    de: "de",
+    fr: "fr",
+    pt: "br",
+    ru: "ru",
+    tr: "tr",
+    uk: "ua",
+    zh: "cn",
+};
+
+// Native language names shown in the language picker
+const LANG_NAMES = {
+    en: "English",
+    de: "Deutsch",
+    fr: "Français",
+    pt: "Português (Brasil)",
+    ru: "Русский",
+    tr: "Türkçe",
+    uk: "Українська",
+    zh: "中文",
+};
+
+let langSelect;
 
 /**
  * Update every label with the correct localization text
  */
 export function loadLanguage(LANGUAGES) {
-    const LANG_SELECTOR = $(".dropbtn4");
+    const language = resolveLanguage(LANGUAGES);
 
     i18next.use(HttpApi).init({
+        lng: language,
         fallbackLng: "en",
         ns: [
             "tooltips",
@@ -28,32 +58,63 @@ export function loadLanguage(LANGUAGES) {
         }
     }, function(err) {
         if (err) return console.error(err);
-        getLanguage(LANGUAGES);
+        langSelect.setChoiceByValue(language);
+        document.documentElement.lang = language;
+        updateContent();
     });
 
-
-    LANG_SELECTOR.select2({
-        dropdownCssClass: "dropbtn4",
-        dropdownParent: $("#helpDialog"),
-        minimumResultsForSearch: -1,
+    const { item: defaultItemTemplate, choice: defaultChoiceTemplate } = Choices.defaults.templates;
+    langSelect = new Choices("#settingsLangSelect", {
+        choices: LANGUAGES.map(([code, label]) => ({
+            value: code,
+            label: LANG_NAMES[code] || code,
+            customProperties: { short: label, flag: LANG_FLAGS[code] || "" },
+        })),
+        searchEnabled: false,
+        shouldSort: false,
+        itemSelectText: "",
+        callbackOnCreateTemplates(template, escapeForTemplate) {
+            return {
+                // Selected item shown in the header: flag + short code (EN, FR, ...)
+                item(options, choice, removeItemButton) {
+                    const el = defaultItemTemplate.call(this, options, choice, removeItemButton);
+                    const short = choice.customProperties?.short || choice.value.toUpperCase();
+                    el.classList.add("settings-langOption");
+                    el.innerHTML = `<img class="settings-langFlag" src="/img/lang/${choice.customProperties?.flag}.svg" alt="" /><span>${escapeForTemplate(options.allowHTML, short)}</span>`;
+                    return el;
+                },
+                // Dropdown row: flag + native name (English, Deutsch, ...)
+                choice(options, choice, selectText, groupName) {
+                    const el = defaultChoiceTemplate.call(this, options, choice, selectText, groupName);
+                    el.classList.add("settings-langOption");
+                    el.innerHTML = `<img class="settings-langFlag" src="/img/lang/${choice.customProperties?.flag}.svg" alt="" /><span>${el.innerHTML}</span>`;
+                    return el;
+                },
+            };
+        },
     });
 
-    LANGUAGES.forEach(function(lng) {
-        LANG_SELECTOR.append(`<option value=${lng[0]}>${lng[1]}</option>`);
-    });
+    langSelect.containerOuter.element.setAttribute("aria-label", document.getElementById("settingsLangSelect").getAttribute("aria-label") || "Language");
 
-    $(document).on("change", ".dropbtn4", function() { 
-        i18next.changeLanguage(this.value, updateContent);
-        localStorage.setItem("settings-language", this.value);
-        $("html").attr("lang", this.value);
-    });
+    document.getElementById("settingsLangSelect").addEventListener("change", (event) => onLanguageChange(event.target.value));
+}
+
+/**
+ * Apply a new language
+ * @param {string} value - language code
+ */
+function onLanguageChange(value) {
+    if (!value) return;
+    i18next.changeLanguage(value, updateContent);
+    localStorage.setItem("settings-language", value);
+    document.documentElement.lang = value;
 }
 
 /**
  * Find what language to use
  * Priority Order : LocalStorage > navigator.language > English
  */
-function getLanguage(LANGUAGES){
+function resolveLanguage(LANGUAGES){
     const browserLanguage = navigator.language.split("-")[0].toLowerCase();
     const supportedLanguagesCodes = LANGUAGES.map(pair => pair[0]);
     let language = localStorage.getItem("settings-language");
@@ -69,7 +130,7 @@ function getLanguage(LANGUAGES){
         localStorage.setItem("settings-language", language);
     }
 
-    $(".dropbtn4").val(language).trigger("change");
+    return language;
 }
 
 /**
@@ -97,92 +158,32 @@ function updateContent() {
     });
 
     if (App.minimap.layer) App.minimap.layer.polyline.updateMeasurements();
-    if (App.userSettings) App._renderModTiles();
-    $(".threeDTextureSelect").trigger("change.select2"); // re-render its selected option's new text
-   
-    const selectorWidth = window.matchMedia("screen and (min-width: 124em) and (min-height: 68em)").matches ? "350px" : "250px";
+    if (App.userSettings) App._renderMods();
 
-    let layerPlaceholder = i18next.t("common:layerPlaceholder");
-    let factionPlaceholder = i18next.t("common:faction");
-    let unitPlaceholder = i18next.t("common:unit");
-
-    $(".dropbtn").select2("destroy").select2({
-        dropdownCssClass: "dropbtn",
-        dropdownParent: $("#mapSelector"),
-        minimumResultsForSearch: 1,
-        width: selectorWidth,
-    });
-
-    $(".dropbtn2").select2("destroy").select2({
-        dropdownCssClass: "dropbtn",
-        dropdownParent: $("#weaponSelector"),
-        minimumResultsForSearch: 1,
-        width: selectorWidth,
-    });
-
-    $(".dropbtn3").select2("destroy").select2({
-        dropdownCssClass: "dropbtn",
-        dropdownParent: $("#ammoSelector"),
-        minimumResultsForSearch: -1,
-        width: selectorWidth,
-    });
-
-    $(".dropbtn5").select2("destroy").select2({
-        dropdownCssClass: "dropbtn",
-        dropdownParent: $("#layerSelector"),
-        allowClear: true,
-        placeholder: layerPlaceholder,
-        minimumResultsForSearch: 1,
-        width: selectorWidth,
-    });
-
-    $(".dropbtn6").select2("destroy").select2({
-        dropdownParent: $("#serverSelector"),
-        allowClear: true,
-        placeholder: i18next.t("common:favServers"),
-        minimumResultsForSearch: Infinity,
-        width: selectorWidth,
-    });
-
-    if (App.minimap.layer?.faction) {
-
-        $(".dropbtn8").select2("destroy").select2({
-            dropdownCssClass: "dropbtn",
-            dropdownParent: $("#faction1"),
-            allowClear: true,
-            placeholder: factionPlaceholder,
-            minimumResultsForSearch: -1,
-            templateResult: (state) => App.minimap.layer.factions.formatFactions(state, false),
-            templateSelection: (state) => App.minimap.layer.factions.formatFactions(state, true),
-        });
-
-        $(".dropbtn9").select2("destroy").select2({
-            dropdownCssClass: "dropbtn",
-            dropdownParent: $("#unit1"),
-            placeholder: unitPlaceholder,
-            minimumResultsForSearch: -1,
-            templateResult: (state) => App.minimap.layer.factions.formatUnits(state, false),
-            templateSelection: (state) => App.minimap.layer.factions.formatUnits(state, true),
-        });
-
-        $(".dropbtn10").select2("destroy").select2({
-            dropdownCssClass: "dropbtn",
-            dropdownParent: $("#faction2"),
-            allowClear: true,
-            placeholder: factionPlaceholder,
-            minimumResultsForSearch: -1,
-            templateResult: (state) => App.minimap.layer.factions.formatFactions(state, false),
-            templateSelection: (state) => App.minimap.layer.factions.formatFactions(state, true),
-        });
-
-        $(".dropbtn11").select2("destroy").select2({
-            dropdownCssClass: "dropbtn",
-            dropdownParent: $("#unit2"),
-            placeholder: unitPlaceholder,
-            minimumResultsForSearch: -1,
-            templateResult: (state) => App.minimap.layer.factions.formatUnits(state, false),
-            templateSelection: (state) => App.minimap.layer.factions.formatUnits(state, true),
-        });
+    // Choices (map/layer/server/weapon/shell/texture selectors) has no live DOM sync
+    // like select2 - its option labels were snapshotted at the last setChoices() call,
+    // so a language change needs an explicit rebuild instead of a destroy()/re-init().
+    if (App.mapSelect) App._rebuildMapSelector();
+    if (App.weaponSelect) {
+        App._rebuildModdedWeapons();
+        App.changeWeapon();
     }
-    
+    App.simulation3D?._rebuildTextureChoices();
+
+    // The layer/server selectors' placeholder choice is also snapshotted (by setChoices())
+    // at whatever i18next.t() returned when it was built - often the raw key, since that
+    // first build runs before i18next's async backend has loaded. The generic data-i18n
+    // loop above fixes the text currently on screen, but Choices re-renders the placeholder
+    // from this stale cached label when the selection is cleared - refresh it too.
+    refreshChoicesPlaceholder(App.layerSelect, "common:layerPlaceholder");
+    refreshChoicesPlaceholder(App.serverSelect, "common:favServers");
+}
+
+function refreshChoicesPlaceholder(instance, key) {
+    if (!instance) return;
+    const translated = i18next.t(key);
+    const placeholderChoice = instance._store?.choices?.find(choice => choice.placeholder);
+    if (placeholderChoice) placeholderChoice.label = translated;
+    instance._placeholderValue = translated;
+    instance.containerOuter?.element?.querySelector(".choices__placeholder")?.replaceChildren(translated);
 }
