@@ -15,7 +15,7 @@
 </br><img src="https://img.shields.io/badge/-%20improv%20-orange">
 
 - Dragging a marker outside of max range now update its icon while dragging instead of on left clic release
-- Migrated to Leaflet v2.0.0-beta.5 ([#529](https://github.com/sh4rkman/SquadCalc/issues/529))
+- Migrated to Leaflet v2.0.0-beta.6 ([#529](https://github.com/sh4rkman/SquadCalc/issues/529))
   - Placing a marker won't throw an 404 anymore (fix [#273](https://github.com/sh4rkman/SquadCalc/issues/273))
   - Tons of performance improvements
   - Tons of accessibility improvements
