@@ -342,6 +342,7 @@ export const MAPS = [
         name: "OskilRiver", 
         mapURL: "/img/maps/oskilriver/",
         radiusExclusion: FOBEXCLUSIONS.medium,
+        no3D: true,
         SDK_data: {
             minimap: {
                 corner0: [-1900, -1900],
