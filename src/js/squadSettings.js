@@ -349,11 +349,6 @@ export default class SquadSettings {
 
 
             // Map & UI
-            smoothMap: {
-                key: "settings-smooth-map",
-                default: false,
-                selector: "#settingsMapAnimation"
-            },
             contextMenu: {
                 key: "settings-contextmenu",
                 default: true,

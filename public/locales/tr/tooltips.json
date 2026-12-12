@@ -26,7 +26,6 @@
     "spreadDesc": "Silahın açı dakikası (MOA) hassasiyetsizliği ve merminin yapısı nedeniyle atışlar eliptik bir düzende yayılabilir.",
     "moaDesc": "Topçulukta açı dakikası (MOA), silahın hassasiyetsizliğini ölçer ve atışların dağılımını gösterir. Bir MOA, derecenin 60'ta birine eşittir.",
     "velocityDesc": "Namludan çıkış hızı, bir merminin namludan ayrıldığı andaki hızıdır. Atışın menzilini ve isabetliliğini etkiler.",
-    "smoothMapTooltip": "Haritayı yakınlaştırırken veya kaydırırken yumuşak animasyonlar ekler. Sayfa yenilemesi gereklidir",
     "showKeypadTooltip": "İmlecin altında bulunan keypad'i gösterir",
     "showSpreadTooltip": "Hedeflerin etrafındaki olası mermi dağılım alanını gösterir",
     "showMaxRangeTooltip": "Yükseklikleri dikkate alarak her yöndeki maksimum menzili hesaplar",
