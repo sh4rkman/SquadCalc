@@ -1,3 +1,14 @@
+
+# <img src="https://img.shields.io/badge/-hotfix-grey?style=for-the-badge"> **46.3.1** *(2026-12-12)*
+
+</br><img src="https://img.shields.io/badge/-bug%20fixes-b22">  
+- Fixed Oskil River size/scaling (thanks Taito !)
+- Added missing Oskil River minimaps HD version (thanks Uncle_Joe1937 !)
+- Added missing Oskil River heightmap (thanks Uncle_Joe1937 !)
+- Fixed HD minimap version of Blackcoast, Goose Bay, Gorodok, Manicouagan
+- Disabled the `Pan/Zoom animations` setting: it was causing markers to get stuck when zooming (thanks Роскомнадзор-тян & Cihan Kasay !)
+
+
 # <img src="https://img.shields.io/badge/-minor%20release-cd6f68?style=for-the-badge"> **46.3.0** *(2026-12-11)*
 
 </br><img src="https://img.shields.io/badge/-new%20features-green">

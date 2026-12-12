@@ -26,7 +26,6 @@
     "spreadDesc": "Devido à imprecisão da arma em minutos de ângulo (MOA) e ao comprimento do projétil, os tiros se dispersam em um padrão elíptico.",
     "moaDesc": "Um minuto de ângulo (MOA) na artilharia mede a imprecisão da arma, indicando a dispersão dos tiros. Um MOA equivale a 1/60 de grau.",
     "velocityDesc": "A velocidade inicial é a velocidade com que o projétil deixa o cano da arma, medida imediatamente na saída. Ela afeta o alcance e a precisão do tiro.",
-    "smoothMapTooltip": "Adiciona animações suaves ao dar zoom ou deslocar o mapa. É necessário atualizar a página",
     "showKeypadTooltip": "Exibe o keypad sob o cursor",
     "showSpreadTooltip": "Exibe a área de dispersão possível dos projéteis ao redor dos alvos",
     "showMaxRangeTooltip": "Calcula o alcance máximo em todas as direções levando as alturas em conta",

@@ -66,11 +66,11 @@ export class squadMinimap extends Map {
             zoomControl: false,
             zoomSnap: 0,
             smoothSensitivity: App.userSettings.zoomSensitivity,
-            scrollWheelZoom: App.userSettings.smoothMap,
-            smoothWheelZoom: !App.userSettings.smoothMap,
+            scrollWheelZoom: false,
+            smoothWheelZoom: true,
             wheelPxPerZoomLevel: 120 / App.userSettings.zoomSensitivity,
-            inertia: App.userSettings.smoothMap,
-            zoomAnimation: App.userSettings.smoothMap,
+            inertia: false,
+            zoomAnimation: false,
         };
 
         super(id, { ...customOptions, ...options });

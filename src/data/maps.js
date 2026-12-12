@@ -345,10 +345,10 @@ export const MAPS = [
         no3D: true,
         SDK_data: {
             minimap: {
-                corner0: [-1900, -1900],
-                corner1: [1900, 1900],
+                corner0: [-1700, -1800],
+                corner1: [1700, 1600],
             },
-            landscapeScale: [1, 1, 0.205154741],
+            landscapeScale: [1, 1, 0.174550165],
         }
     },
     // { 

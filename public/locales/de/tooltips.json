@@ -26,7 +26,6 @@
     "spreadDesc": "Aufgrund der Streuung der Waffe (MOA) und der Projektillänge können Schüsse in einem elliptischen Muster streuen.",
     "moaDesc": "Minute of Angle (MOA) misst in der Artillerie die Waffenungenauigkeit und zeigt die Streuung der Schüsse an. Ein MOA entspricht 1/60 Grad.",
     "velocityDesc": "Die Mündungsgeschwindigkeit ist die Geschwindigkeit, mit der ein Projektil den Lauf einer Waffe verlässt, gemessen direkt beim Austritt. Sie beeinflusst Reichweite und Genauigkeit des Schusses.",
-    "smoothMapTooltip": "Fügt sanfte Animationen beim Zoomen oder Verschieben der Karte hinzu. Eine Seitenaktualisierung ist erforderlich",
     "showKeypadTooltip": "Rasterfeld unter dem Cursor anzeigen",
     "showSpreadTooltip": "Möglichen Streubereich der Geschosse um die Ziele anzeigen",
     "showMaxRangeTooltip": "Maximale Reichweite in alle Richtungen unter Berücksichtigung der Höhen berechnen",

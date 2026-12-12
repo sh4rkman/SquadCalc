@@ -46,7 +46,7 @@ class Rotated extends ImageOverlay {
     }
 
 
-    onAdd(map) {
+    onAdd() {
         if (!this._image) {
             this._initImage();
 
@@ -60,15 +60,12 @@ class Rotated extends ImageOverlay {
             this.addInteractiveTarget(this._rawImage);
         }
 
-        map.on("zoomend resetview", this._reset, this);
-
         this.getPane().appendChild(this._image);
         this._reset();
     }
 
 
-    onRemove(map) {
-        map.off("zoomend resetview", this._reset, this);
+    onRemove() {
         // Not super.onRemove(map): base ImageOverlay.onRemove() removes its own
         // this._clip wrapper div (added in Leaflet 2.0.0-beta.6), which this class
         // never creates - it manages its own this._image div/img pair instead.
@@ -76,6 +73,16 @@ class Rotated extends ImageOverlay {
         if (this.options.interactive) {
             this.removeInteractiveTarget(this._rawImage);
         }
+    }
+
+    // Drop inherited "zoomanim": it transforms this._clip, which this class never creates - throws and breaks every other layer's zoom animation.
+    getEvents() {
+        return {
+            zoom: this._reset,
+            viewreset: this._reset,
+            moveend: this._reset,
+            zoomend: this._reset,
+        };
     }
 
 
