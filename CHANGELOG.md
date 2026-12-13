@@ -1,3 +1,15 @@
+# <img src="https://img.shields.io/badge/-hotfix-grey?style=for-the-badge"> **46.X.X** *(2026-12-XX)*
+
+</br><img src="https://img.shields.io/badge/-new%20features-green">
+- Added a button to the server browser to only show favorited servers
+
+</br><img src="https://img.shields.io/badge/-%20improv%20-orange">
+- Reworked the server browser on mobile (screen width <= 570px): rows are now cards with the server name on top and the map, player count and teams on a second line
+
+</br><img src="https://img.shields.io/badge/-bug%20fixes-b22">  
+- Updated PLA team images
+
+
 
 # <img src="https://img.shields.io/badge/-hotfix-grey?style=for-the-badge"> **46.3.1** *(2026-12-12)*
 

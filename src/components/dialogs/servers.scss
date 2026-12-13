@@ -1,5 +1,16 @@
 @use '../shared/variables';
 
+#serversInformation {
+    font-family: variables.$logoFont, Times, "Times New Roman", serif;
+    // global base rule sets font-family directly on button/input/select,
+    // which beats inheriting from this ID selector - override explicitly
+    button,
+    input,
+    select {
+        font-family: variables.$logoFont, Times, "Times New Roman", serif;
+    }
+}
+
 #serversList {
     display: flex;
     flex-direction: column;
@@ -38,7 +49,6 @@
         letter-spacing: 0.1em;
         color: variables.$mainTxtColor;
         text-underline-offset: 4px;
-        font-family: variables.$logoFont;
         font-size: 1.1em;
         #battle {
             color: #ff0700;
@@ -73,6 +83,7 @@ th {
     box-shadow: 0 2px 8px rgba(0,0,0,0.1);
     border-radius: 8px;
     overflow: hidden;
+    font-size: 1.1em;
     letter-spacing: 0.2px;
     border-collapse: separate;
     border-spacing: 0 4px;
@@ -82,6 +93,7 @@ th {
         top: 0;
         background: variables.$mainColor;
         text-transform: uppercase;
+        font-size: 1.1em;
         z-index: 1;
         user-select: none;
     }
@@ -108,6 +120,9 @@ th {
             pointer-events: auto;
             .mapdata {
                 color: rgba(255, 255, 255, 0.4);
+                .nextMap {
+                    color: rgba(255, 255, 255, 0.4);
+                }
             }
 
             @media (hover: hover) {
@@ -122,7 +137,7 @@ th {
     }
     td {
         overflow: hidden;
-        max-width: 400px;
+        max-width: 600px;
         height: 50px;
         &:nth-child(3) {
             max-width: 150px;
@@ -152,32 +167,30 @@ th {
     border-radius: 0;
 }
 
+.servers-table th,
+.servers-table td:nth-child(3),
+.servers-table td:nth-child(4) {
+    text-align: center;
+}
+
 .sortable:hover {
     background: variables.$mainColorAccent;
     cursor: pointer;
 }
 
 .server-name {
-    max-width: 350px;
+    width: 100%;
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
-
-    @media (width <= 890px) {
-        max-width: 180px;
-    }
-
-    @media (width <= 570px) {
-        max-width: 120px;
-    }
 }
 
 .mapdata {
-    color: #d1d5db;
-    font-size: 0.95em;
+    font-size: 1em;
     .nextMap {
+        color: #d1d5db;
         font-style: italic;
-        font-size: 0.9em;
+        font-size: 0.8em;
         font-weight: 400;
         opacity: 0.85;
     }
@@ -274,31 +287,124 @@ th {
     }
 }
 
+// Below 570px the table becomes a stack of cards: name on its own line,
+// then map / players / teams on a second line - real <table> markup kept,
+// just reflowed with flex since tr/td still hold the same data.
 @media (width <= 570px) {
     .search-input::placeholder {
         font-size: 0.6em;
     }
-    .servers-table th:nth-child(4),
-    .servers-table td:nth-child(4),
-    .servers-table th:nth-child(5),
-    .servers-table td:nth-child(5)
-    {
+    .search-icon {
         display: none;
     }
     .servers-table {
-        padding: 0;
-        td {
-            white-space: wrap;
-            max-width: 200px;
+        padding: 0 10px;
+        border-spacing: 0;
+        display: block;
+        thead {
+            display: none;
+        }
+        tbody {
+            display: block;
         }
         tbody tr {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            position: relative;
+            width: 100%;
+            margin-bottom: 8px;
+            padding: 10px 12px;
+            border-radius: 12px;
+            border-bottom: none;
             &:hover {
                 transform: scale(1);
             }
         }
+        td {
+            display: flex;
+            align-items: center;
+            height: auto;
+            max-width: none;
+            white-space: normal;
+            padding: 4px 6px;
+            overflow: visible;
+        }
+
+        // row 1: server name, full width
+        // min-width: 0 overrides the flex item default of min-width: auto,
+        // otherwise a long name refuses to shrink and overflows past the
+        // favorite star instead of letting .server-name ellipsis it
+        td:nth-child(2) {
+            order: 1;
+            flex: 1 1 100%;
+            min-width: 0;
+            justify-content: flex-start;
+            padding-right: 32px;
+            margin-bottom: 10px;
+        }
+
+        // row 2: current map / players / teams
+        // only mapdata grows (absorbs all leftover width) - players and
+        // teamFlags stay at their natural content size, so teamFlags always
+        // ends up flush against the row's right edge with zero slack.
+        // min-width: 0 lets mapdata shrink below its content size so a long
+        // map name clamps inside .currentMap instead of pushing its siblings.
+        // (text-align: left needs to match the specificity of the global
+        // ".servers-table td:nth-child(3)" centering rule to win here)
+        td.mapdata {
+            order: 2;
+            flex: 1 1 auto;
+            min-width: 0;
+            // overrides the un-scoped ".servers-table td:nth-child(3) { max-width: 150px }"
+            // desktop rule, which otherwise caps this cell and stops it from growing
+            max-width: none;
+            flex-direction: column;
+            align-items: flex-start;
+            text-align: left;
+        }
+        td:nth-child(4) {
+            order: 3;
+            flex: 0 0 auto;
+            justify-content: center;
+            text-align: center;
+            padding: 4px 10px;
+        }
+        td.teamFlags {
+            order: 4;
+            flex: 0 0 auto;
+            justify-content: flex-end;
+            gap: 4px;
+        }
+
+        // favorite star pinned to the card's top-right corner
+        td.favoriteCell {
+            order: 0;
+            position: absolute;
+            top: 4px;
+            right: 4px;
+            width: auto;
+            max-width: none;
+            padding: 0;
+        }
     }
-    .search-icon {
-        display: none;
+    .server-name {
+        font-size: 1.3em;
+        font-weight: 700;
+        padding-bottom: 8px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.15);
+    }
+    .mapdata {
+        font-size: 1.15em;
+        overflow: hidden;
+    }
+    .currentMap,
+    .nextMap {
+        display: block;
+        width: 100%;
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
     }
 }
 
@@ -309,10 +415,11 @@ th {
     box-shadow: 0 0 4px rgba(0, 0, 0, 0.3);
 }
 
-.servers-table th,
-.servers-table td:nth-child(3),
-.servers-table td:nth-child(4) {
-    text-align: center;
+// has to come after the base .flag-icon rule above (same specificity) to win
+@media (width <= 570px) {
+    .flag-icon {
+        width: 36px;
+    }
 }
 
 .container {

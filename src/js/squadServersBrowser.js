@@ -338,7 +338,7 @@ export default class SquadServersBrowser {
                         <td class="favoriteCell">${favoriteStarHTML}</td>
                         <td title="${App.sanitize(server.attributes.name)}"><div class="server-name">${App.sanitize(server.attributes.name)}</div></td>
                         <td class="mapdata">
-                            ${App.sanitize(server.attributes.details.map)}<br>
+                            <span class="currentMap">${App.sanitize(server.attributes.details.map)}</span>
                             ${nextLayer}
                         </td>
                         <td>${this.getPlayersHTML(server.attributes.players, server.attributes.maxPlayers)}</td>
