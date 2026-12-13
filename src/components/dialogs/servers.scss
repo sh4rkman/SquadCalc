@@ -291,11 +291,10 @@ th {
 // then map / players / teams on a second line - real <table> markup kept,
 // just reflowed with flex since tr/td still hold the same data.
 @media (width <= 570px) {
-    .search-input::placeholder {
-        font-size: 0.6em;
-    }
-    .search-icon {
-        display: none;
+    // #serversInformation adds an ID to outrank ".container .search-input::placeholder"'s
+    // own color rule, which sits later in this file and would otherwise win the tie
+    #serversInformation .container .search-input::placeholder {
+        color: transparent;
     }
     .servers-table {
         padding: 0 10px;
@@ -406,6 +405,11 @@ th {
         white-space: nowrap;
         text-overflow: ellipsis;
     }
+    // .currentMap/.nextMap already force their own line break - the <br>
+    // between them is only needed for the desktop table-cell text flow
+    td.mapdata br {
+        display: none;
+    }
 }
 
 .flag-icon {
@@ -426,7 +430,7 @@ th {
     width: 90%;
     height: 10dvh;
     flex-shrink: 0;
-    padding: 2em;
+    padding-bottom: 2em;
     display: flex;
     flex-direction: column;
     justify-content: flex-end; // This pushes content to the bottom
