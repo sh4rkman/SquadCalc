@@ -8,6 +8,7 @@
 
 </br><img src="https://img.shields.io/badge/-bug%20fixes-b22">  
 - Updated PLA team images
+- Fixed the next-flags highlight getting stuck when confirming randomized layer points out of order (Thanks jellyfish!)
 
 
 

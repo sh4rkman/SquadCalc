@@ -1232,6 +1232,18 @@ export default class SquadLayer {
         const previousResult = this.solverResult;
         this.solverResult = result;
 
+        // A flag confirmed before its depth was resolvable (step: null) never gets
+        // revisited - later confirmations can pin it down to one step, but nothing
+        // else rewrites the map entry. Left unresolved, nextStep below keeps re-offering
+        // that already-filled depth instead of moving past it.
+        if (previewFlag === null) {
+            this.selectedFlags.forEach((flag) => {
+                if (this.confirmedStep.get(flag) != null) return;
+                const steps = flag.solverSteps();
+                if (steps.length === 1) this.confirmedStep.set(flag, steps[0]);
+            });
+        }
+
         // Shallowest step not yet pinned. Flags that can fill it are marked "next".
         // Confirmations without a depth do not take a slot, since which one they fill
         // is still open.
