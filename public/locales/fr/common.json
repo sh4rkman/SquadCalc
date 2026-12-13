@@ -110,6 +110,7 @@
     "currentMap": "Carte",
     "players": "Joueurs",
     "noServersFound": "Aucun serveur trouvé.",
+    "showFavoritesOnly": "Afficher uniquement les favoris",
     "server": "serveur",
     "servers": "serveurs",
     "next": "à suivre",

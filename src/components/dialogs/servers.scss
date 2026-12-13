@@ -410,6 +410,18 @@ th {
             fill: currentcolor;
         }
     }
+    &.favorites-filter-btn {
+        svg {
+            fill: none;
+            stroke: currentcolor;
+            stroke-width: 40px;
+        }
+        &.active svg {
+            fill: #fbbf24;
+            stroke: #fbbf24;
+            filter: drop-shadow(0 0 4px rgba(251, 191, 36, 0.5));
+        }
+    }
 }
 
 .favoriteCell {

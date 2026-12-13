@@ -110,6 +110,7 @@
     "currentMap": "Текущая карта",
     "players": "Игроки",
     "noServersFound": "Серверы не найдены.",
+    "showFavoritesOnly": "Показывать только избранные",
     "server": "сервер",
     "servers": "серверы",
     "load": "Загрузить",

@@ -114,6 +114,7 @@
     "currentMap": "Current Map",
     "players": "Players",
     "noServersFound": "No servers found.",
+    "showFavoritesOnly": "Show favorites only",
     "server": "server",
     "servers": "servers",
     "load": "Load",
