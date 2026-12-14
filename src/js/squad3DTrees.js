@@ -23,6 +23,14 @@ const CONICAL_TREE_PATTERNS = [/^SM_Norwayspruce/i];
 // ground for these, so they get their own shape (tall bare trunk, small crown near the
 // top) instead.
 const PINE_TREE_PATTERNS = [/^SM_Siberian/i, /^SM_Beech_03$/i];
+// Fallen logs/stumps and burned spruce - no foliage left, trunk shape only (no canopy at
+// all), see isTrunkOnlyTree below.
+const TRUNK_ONLY_TREE_PATTERNS = [
+    /^SM_Tree_Destroyed/i,
+    /^SM_Tree_Norway_Spruce_Dead_A$/i,
+    /^SM_Tree_Norway_Spruce_Dead_B$/i,
+    /^SM_Tree_Norway_Spruce_Dead_C$/i,
+];
 // Species whose real local long axis is X, not the default Z - buildGenericHouseGeometry's
 // gable ridge needs to run the other way for these.
 const HOUSE_ROOF_RIDGE_ALONG_X_PATTERNS = [
@@ -43,6 +51,9 @@ function isConicalTree(name) {
 }
 function isPineTree(name) {
     return PINE_TREE_PATTERNS.some((re) => re.test(name));
+}
+function isTrunkOnlyTree(name) {
+    return TRUNK_ONLY_TREE_PATTERNS.some((re) => re.test(name));
 }
 function isHouseRoofRidgeAlongX(name) {
     return HOUSE_ROOF_RIDGE_ALONG_X_PATTERNS.some((re) => re.test(name));
@@ -1531,7 +1542,8 @@ export async function loadTrees(mapBase) {
     const columnarEntries = treeEntries.filter((s) => isColumnarTree(s.label.replace(/_0$/, "")));
     const conicalEntries = treeEntries.filter((s) => isConicalTree(s.label.replace(/_0$/, "")));
     const pineEntries = treeEntries.filter((s) => isPineTree(s.label.replace(/_0$/, "")));
-    const roundEntries = treeEntries.filter((s) => !isColumnarTree(s.label.replace(/_0$/, "")) && !isConicalTree(s.label.replace(/_0$/, "")) && !isPineTree(s.label.replace(/_0$/, "")));
+    const trunkOnlyEntries = treeEntries.filter((s) => isTrunkOnlyTree(s.label.replace(/_0$/, "")));
+    const roundEntries = treeEntries.filter((s) => !isColumnarTree(s.label.replace(/_0$/, "")) && !isConicalTree(s.label.replace(/_0$/, "")) && !isPineTree(s.label.replace(/_0$/, "")) && !isTrunkOnlyTree(s.label.replace(/_0$/, "")));
 
     const round = buildGenericTreeGeometry();
     const columnar = buildGenericColumnarTreeGeometry();
@@ -1573,6 +1585,10 @@ export async function loadTrees(mapBase) {
     // variants read autumn orange/maroon instead of green).
     addVeg(buildInstancedVegetation(roundEntries, buf, round.trunk, round.height, "trees_round_trunk"));
     addVeg(buildInstancedVegetation(roundEntries, buf, round.canopy, round.height, "trees_round_canopy", canopyColorForSpecies));
+    // Fallen logs/stumps/burned spruce (isTrunkOnlyTree) - trunk shape only, no canopy at
+    // all. Trunk geometry bakes a real brown (not a white base), so a grey instanceColor
+    // multiplies it darker instead of replacing it, reading as charred/burnt wood.
+    addVeg(buildInstancedVegetation(trunkOnlyEntries, buf, round.trunk, round.height, "trees_trunk_only", () => 0x808080));
     addVeg(buildInstancedVegetation(columnarEntries, buf, columnar.geometry, columnar.height, "trees_columnar"));
     addVeg(buildInstancedVegetation(conicalEntries, buf, conical.geometry, conical.height, "trees_conical"));
     addVeg(buildInstancedVegetation(pineEntries, buf, pine.geometry, pine.height, "trees_pine"));
