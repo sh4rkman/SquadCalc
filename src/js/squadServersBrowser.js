@@ -15,6 +15,7 @@ export default class SquadServersBrowser {
         this.selectedLayer = null;
         this.refreshInterval = 20; // seconds
         this.favorites = this.loadFavorites();
+        this.showFavoritesOnly = localStorage.getItem("showFavoritesOnly") === "true";
     }
 
     init(){
@@ -128,17 +129,35 @@ export default class SquadServersBrowser {
      * @param {string} query
      */
     filterServers(query) {
+        let data;
         if (!query.trim()) {
-            this.filteredData = this.serversData;
-            this.renderRows(this.filteredData);
-            return;
+            data = this.serversData;
+        } else if (this.fuse) {
+            data = this.fuse.search(query).map(r => r.item);
+        } else {
+            data = this.serversData;
         }
 
-        if (!this.fuse) return;
+        if (this.showFavoritesOnly) {
+            data = (data || []).filter(s => this.isFavorite(s.id));
+        }
 
-        const results = this.fuse.search(query);
-        this.filteredData = results.map(r => r.item);
+        this.filteredData = data;
         this.renderRows(this.filteredData);
+    }
+
+
+    /**
+     * Toggles the "favorites only" filter and re-renders the rows.
+     */
+    toggleFavoritesOnly() {
+        this.showFavoritesOnly = !this.showFavoritesOnly;
+        localStorage.setItem("showFavoritesOnly", this.showFavoritesOnly);
+        const btn = document.getElementById("favoritesFilterBtn");
+        if (btn) btn.classList.toggle("active", this.showFavoritesOnly);
+
+        const searchInput = document.getElementById("serverSearch");
+        this.filterServers(searchInput ? searchInput.value : "");
     }
 
 
@@ -212,7 +231,13 @@ export default class SquadServersBrowser {
 
         const serverId = btn.dataset.serverid;
         this.toggleFavorite(serverId);
-        
+
+        if (this.showFavoritesOnly) {
+            const searchInput = document.getElementById("serverSearch");
+            this.filterServers(searchInput ? searchInput.value : "");
+            return;
+        }
+
         // Update the button appearance
         btn.classList.toggle("favorited");
         const path = btn.querySelector(".star-icon path");
@@ -297,13 +322,13 @@ export default class SquadServersBrowser {
         let rows = "";
         
         if (servers && servers.length > 0) {
-            // Sort favorites to top
+            // Sort selected server to top
             const sortedServers = [...servers].sort((a, b) => {
-                const aIsFav = this.isFavorite(a.id) ? 1 : 0;
-                const bIsFav = this.isFavorite(b.id) ? 1 : 0;
-                return bIsFav - aIsFav; // Favorites first
+                const aIsSelected = a.id == this.selectedServer ? 1 : 0;
+                const bIsSelected = b.id == this.selectedServer ? 1 : 0;
+                return bIsSelected - aIsSelected;
             });
-            
+
             sortedServers.forEach(server => {
                 const isSelected = server.id == this.selectedServer ? "selected" : "";
                 const unavailable = (!server.team1 || !server.team2 || !server.mapName) ? "unavailable" : "";
@@ -314,7 +339,7 @@ export default class SquadServersBrowser {
                         <td class="favoriteCell">${favoriteStarHTML}</td>
                         <td title="${App.sanitize(server.attributes.name)}"><div class="server-name">${App.sanitize(server.attributes.name)}</div></td>
                         <td class="mapdata">
-                            ${App.sanitize(server.attributes.details.map)}<br>
+                            <span class="currentMap">${App.sanitize(server.attributes.details.map)}</span><br>
                             ${nextLayer}
                         </td>
                         <td>${this.getPlayersHTML(server.attributes.players, server.attributes.maxPlayers)}</td>
@@ -359,6 +384,11 @@ export default class SquadServersBrowser {
                             id="serverSearch"
                         />
                     </div>
+                    <button class="searchBtn favorites-filter-btn ${this.showFavoritesOnly ? "active" : ""}" id="favoritesFilterBtn" title="${i18next.t("showFavoritesOnly", { ns: "common" })}">
+                        <svg class="star-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 640" width="18" height="18">
+                            <path d="M341.5 45.1C337.4 37.1 329.1 32 320.1 32C311.1 32 302.8 37.1 298.7 45.1L225.1 189.3L65.2 214.7C56.3 216.1 48.9 222.4 46.1 231C43.3 239.6 45.6 249 51.9 255.4L166.3 369.9L141.1 529.8C139.7 538.7 143.4 547.7 150.7 553C158 558.3 167.6 559.1 175.7 555L320.1 481.6L464.4 555C472.4 559.1 482.1 558.3 489.4 553C496.7 547.7 500.4 538.8 499 529.8L473.7 369.9L588.1 255.4C594.5 249 596.7 239.6 593.9 231C591.1 222.4 583.8 216.1 574.8 214.7L415 189.3L341.5 45.1z"/>
+                        </svg>
+                    </button>
                     <button class="searchBtn refresh-btn" id="refreshBtn">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                             <path d="M21.5 2v6h-6M2.5 22v-6h6M2 11.5a10 10 0 0 1 18.8-4.3M22 12.5a10 10 0 0 1-18.8 4.2"/>
@@ -500,6 +530,10 @@ export default class SquadServersBrowser {
         const refreshBtn = document.getElementById("refreshBtn");
         if (refreshBtn) refreshBtn.addEventListener("click", () => { this.refreshRows(); });
 
+        // Favorites filter toggle listener
+        const favoritesFilterBtn = document.getElementById("favoritesFilterBtn");
+        if (favoritesFilterBtn) favoritesFilterBtn.addEventListener("click", () => { this.toggleFavoritesOnly(); });
+
         // Sortable headers
         const sortableHeaders = serversList.querySelectorAll("th[data-sort]");
         sortableHeaders.forEach(header => {
@@ -524,7 +558,8 @@ export default class SquadServersBrowser {
             });
         });
 
-        this.renderRows(servers);
+        this.filteredData = this.showFavoritesOnly ? (servers || []).filter(s => this.isFavorite(s.id)) : servers;
+        this.renderRows(this.filteredData);
 
         // Focus search input at the end
         if (searchInput) searchInput.focus();

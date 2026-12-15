@@ -333,8 +333,8 @@ export const MAPS = [
             landscapeScale: [1, 1, 0.205154741],
             zOffset: -17.9298,
             landscape3D: {
-                landscapeScale: [1, 1, 0.123498984],
-                zOffset: -17.9298,
+                landscapeScale: [1, 1, 0.142181984],
+                zOffset: -27.4581,
             },
         }
     },
@@ -342,13 +342,13 @@ export const MAPS = [
         name: "OskilRiver", 
         mapURL: "/img/maps/oskilriver/",
         radiusExclusion: FOBEXCLUSIONS.medium,
-        no3D: true,
         SDK_data: {
             minimap: {
                 corner0: [-1700, -1800],
                 corner1: [1700, 1600],
             },
             landscapeScale: [1, 1, 0.174550165],
+            zOffset: -15.8672,  
         }
     },
     // { 

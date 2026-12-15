@@ -114,6 +114,7 @@
     "currentMap": "当前地图",
     "players": "玩家数",
     "noServersFound": "未找到服务器。",
+    "showFavoritesOnly": "仅显示收藏",
     "server": "服务器",
     "servers": "服务器",
     "load": "加载",

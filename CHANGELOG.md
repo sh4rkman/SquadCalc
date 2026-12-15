@@ -1,3 +1,18 @@
+# <img src="https://img.shields.io/badge/-hotfix-grey?style=for-the-badge"> **46.4.0** *(2026-12-15)*
+
+</br><img src="https://img.shields.io/badge/-new%20features-green">
+- Added a button to the server browser to only show favorited servers
+- Added 3D simulation for Oskil River
+
+</br><img src="https://img.shields.io/badge/-%20improv%20-orange">
+- Reworked the server browser on mobile : rows are now cards with the server name on top and the map, player count and teams on a second line
+- Renamed Jensen, Kamdesh, Kohat, Lashkar, Logar, Pacific, Sanxian and Tallil to their full in-game names
+
+</br><img src="https://img.shields.io/badge/-bug%20fixes-b22">  
+- Updated PLA team images
+- Fixed the next-flags highlight getting stuck when confirming randomized layer points out of order (Thanks jellyfish!)
+
+
 
 # <img src="https://img.shields.io/badge/-hotfix-grey?style=for-the-badge"> **46.3.1** *(2026-12-12)*
 
