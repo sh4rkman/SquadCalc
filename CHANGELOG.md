@@ -1,4 +1,4 @@
-# <img src="https://img.shields.io/badge/-hotfix-grey?style=for-the-badge"> **46.X.X** *(2026-12-15)*
+# <img src="https://img.shields.io/badge/-hotfix-grey?style=for-the-badge"> **46.4.0** *(2026-12-15)*
 
 </br><img src="https://img.shields.io/badge/-new%20features-green">
 - Added a button to the server browser to only show favorited servers
