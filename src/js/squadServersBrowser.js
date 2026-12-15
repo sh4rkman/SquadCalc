@@ -15,7 +15,7 @@ export default class SquadServersBrowser {
         this.selectedLayer = null;
         this.refreshInterval = 20; // seconds
         this.favorites = this.loadFavorites();
-        this.showFavoritesOnly = false;
+        this.showFavoritesOnly = localStorage.getItem("showFavoritesOnly") === "true";
     }
 
     init(){
@@ -152,6 +152,7 @@ export default class SquadServersBrowser {
      */
     toggleFavoritesOnly() {
         this.showFavoritesOnly = !this.showFavoritesOnly;
+        localStorage.setItem("showFavoritesOnly", this.showFavoritesOnly);
         const btn = document.getElementById("favoritesFilterBtn");
         if (btn) btn.classList.toggle("active", this.showFavoritesOnly);
 
@@ -557,7 +558,8 @@ export default class SquadServersBrowser {
             });
         });
 
-        this.renderRows(servers);
+        this.filteredData = this.showFavoritesOnly ? (servers || []).filter(s => this.isFavorite(s.id)) : servers;
+        this.renderRows(this.filteredData);
 
         // Focus search input at the end
         if (searchInput) searchInput.focus();
