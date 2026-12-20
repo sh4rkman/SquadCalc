@@ -15,6 +15,8 @@
     "error": "Ошибка!",
     "apiError": "API не подключен..",
     "apiError_layers": "Ошибка получения layers карт из API SquadCalc",
+    "unsupportedLayer": "Этот layer не поддерживается",
+    "unsupportedLayer_sub": "Пожалуйста, сообщите об этой проблеме",
     "deleteTargets": "Удалить все цели и маркеры",
     "bearing": "Пеленг (азимут)",
     "whereToAim": "(куда целиться)",

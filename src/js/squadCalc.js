@@ -611,7 +611,15 @@ export default class SquadCalc {
                     new Image().src = `${process.env.API_URL}/img/thumbnails/${encodeURIComponent(layerData.rawName)}.webp`;
 
                     if (this.minimap.layer) this.minimap.layer.clear();
-                    this.minimap.layer = new SquadLayer(this.minimap, layerData, broadcast, selectedLayerMod);
+                    try {
+                        this.minimap.layer = new SquadLayer(this.minimap, layerData, broadcast, selectedLayerMod);
+                    } catch (error) {
+                        this.openToast("error", "unsupportedLayer", "unsupportedLayer_sub");
+                        console.error("Error building layer:", error);
+                        document.querySelectorAll("#factionsTab, #factionsButton").forEach((el) => el.style.display = "none");
+                        this.minimap.spin(false);
+                        return;
+                    }
                     const btnLayer = document.querySelector(".btn-layer");
                     btnLayer.classList.add("active");
                     btnLayer.style.removeProperty("display");

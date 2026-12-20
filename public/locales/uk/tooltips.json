@@ -15,6 +15,8 @@
     "error": "Помилка!",
     "apiError": "API не підключено..",
     "apiError_layers": "Can't fetch layers from API",
+    "unsupportedLayer": "Цей layer не підтримується",
+    "unsupportedLayer_sub": "Будь ласка, повідомте про цю проблему",
     "deleteTargets": "Видалити всі цілі та маркери",
     "bearing": "Підшипник",
     "whereToAim": "(куди прицілюватися)",

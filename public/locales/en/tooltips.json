@@ -15,6 +15,8 @@
     "error": "Error!",
     "apiError": "API isn't connected..",
     "apiError_layers": "Can't fetch layers from API",
+    "unsupportedLayer": "This layer isn't supported",
+    "unsupportedLayer_sub": "Please consider reporting this issue",
     "deleteTargets": "Delete every targets and markers",
     "bearing": "Bearing",
     "whereToAim": "(where to aim)",

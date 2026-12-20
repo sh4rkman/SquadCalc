@@ -15,6 +15,8 @@
     "error": "Fehler!",
     "apiError": "API ist nicht verbunden...",
     "apiError_layers": "Layer können nicht von der API abgerufen werden",
+    "unsupportedLayer": "Dieser Layer wird nicht unterstützt",
+    "unsupportedLayer_sub": "Bitte erwäge, dieses Problem zu melden",
     "deleteTargets": "Alle Ziele und Markierungen löschen",
     "bearing": "Peilung",
     "whereToAim": "(wohin zielen)",
