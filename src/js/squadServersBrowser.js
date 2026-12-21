@@ -290,14 +290,15 @@ export default class SquadServersBrowser {
 
     /**
      * Returns the flag icon HTML for a team
-     * @param {string|null} team
+     * @param {string|null} team - raw factionID (e.g. "SU_USSF"), used as fallback and for alt text
+     * @param {string|null} flagName - server's short faction name (e.g. "USSF") - flag images are keyed by this, not factionID
      * @param {string} label
      * @param {string|null} rawLayerName - server.attributes.details.map (e.g. "SU_Gorodok_Invasion_v3")
      * @returns {string}
      */
-    getTeamHTML(team, label, rawLayerName) {
+    getTeamHTML(team, flagName, label, rawLayerName) {
         if (team) {
-            // SuperMod/SteelDivision reuse vanilla map names (mapName alone can't tell
+            // SuperMod/SteelDivision/FBG reuse vanilla map names (mapName alone can't tell
             // them apart from vanilla), but their rawLayerName carries the mod prefix -
             // same convention as GC's own exclusive maps.
             let modFolder = "vanilla";
@@ -305,8 +306,9 @@ export default class SquadServersBrowser {
             else if (rawLayerName?.startsWith("SD_")) modFolder = "steeldivision";
             else if (rawLayerName?.startsWith("GC_")) modFolder = "galacticcontention";
             else if (rawLayerName?.startsWith("WZ_")) modFolder = "warzone";
+            else if (rawLayerName?.startsWith("FBG_")) modFolder = "fbg";
 
-            return `<img title="${label}" src="/img/flags/${modFolder}/${team}.webp" alt="${team}" class="flag-icon">`;
+            return `<img title="${label}" src="/img/flags/${modFolder}/${flagName || team}.webp" alt="${team}" class="flag-icon" onerror="this.onerror=null;this.src='/img/flags/unknown.webp';">`;
         } else {
             return `<img title="${label}" src="/img/flags/unknown.webp" alt="Unknown" class="flag-icon">`;
         }
@@ -344,8 +346,8 @@ export default class SquadServersBrowser {
                         </td>
                         <td>${this.getPlayersHTML(server.attributes.players, server.attributes.maxPlayers)}</td>
                         <td class="teamFlags">
-                            ${this.getTeamHTML(server.team1FactionId || server.team1, server.attributes.details.squad_teamOne, server.attributes.details.map)}
-                            ${this.getTeamHTML(server.team2FactionId || server.team2, server.attributes.details.squad_teamTwo, server.attributes.details.map)}
+                            ${this.getTeamHTML(server.team1FactionId || server.team1, server.team1, server.attributes.details.squad_teamOne, server.attributes.details.map)}
+                            ${this.getTeamHTML(server.team2FactionId || server.team2, server.team2, server.attributes.details.squad_teamTwo, server.attributes.details.map)}
                         </td>
                     </tr>
                 `;
