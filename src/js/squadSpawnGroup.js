@@ -82,7 +82,7 @@ export class squadSpawnGroup extends Marker {
         if (this.data.team === "Team One" || this.data.team === "Team Neutral") {
             if (this.layer.factions?.FACTION1_SELECTOR.value && process.env.DISABLE_FACTIONS != "true") {
                 team = this.layer.factions.FACTION1_SELECTOR.value;
-                teamName = i18next.t(`factions:${team.replace(/^SU_/, "").replace(/-\d+$/, "").replace(/P[12]$/, "")}`);
+                teamName = i18next.t(`factions:${this.layer.factions._translationId(team)}`);
             } 
             else {
                 team = "Team1";
@@ -92,7 +92,7 @@ export class squadSpawnGroup extends Marker {
         else {
             if (this.layer.factions?.FACTION2_SELECTOR.value && process.env.DISABLE_FACTIONS != "true") {
                 team = this.layer.factions.FACTION2_SELECTOR.value;
-                teamName = i18next.t(`factions:${team.replace(/^SU_/, "").replace(/-\d+$/, "").replace(/P[12]$/, "")}`);
+                teamName = i18next.t(`factions:${this.layer.factions._translationId(team)}`);
             } 
             else {
                 team = "Team2";

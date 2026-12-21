@@ -134,6 +134,11 @@ export default class SquadLayer {
         if (process.env.DISABLE_FACTIONS != "true") {
             this.factions = new SquadFactions(this, broadcast);
             document.querySelectorAll("#factionsTab, #factionsButton").forEach((el) => el.style.display = "block");
+
+            // Mains were drawn before factions existed (see updateMainIcon's layer.factions
+            // guard) with the stale factionID flag path - refresh them now that shortName
+            // lookup is available.
+            this.flags.forEach((flag) => flag.isMain && flag.updateMainIcon());
         }
 
         // If already zoomed in, reveal capzones/main assets
@@ -753,7 +758,7 @@ export default class SquadLayer {
             "SD_AlBasrah_Legacy_Invasion_v1",
             "SD_AlBasrah_Legacy_Invasion_v2",
             "SD_AlBasrah_Legacy_Invasion_v3",
-            "SD_AlBasrah_Legacy_RAAS_v1",
+            "SD_AlBasrah_Legacy_RAAS_v1"
         ];
 
         // There's no border but the map bounds

@@ -105,7 +105,7 @@ export class squadDeployableMarker extends Marker {
         const faction = selectors[this.asset.team]?.value;
         if (!faction) return "";
 
-        return `<img class="vehFlag" src="/img/flags/${layer.modFolder}/${faction}.webp" onerror="this.onerror=null; this.src='/img/flags/unknown.webp';"/>`;
+        return `<img class="vehFlag" src="/img/flags/${layer.modFolder}/${layer.factions._flagId(faction)}.webp" onerror="this.onerror=null; this.src='/img/flags/unknown.webp';"/>`;
     }
 
 

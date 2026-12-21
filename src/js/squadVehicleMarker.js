@@ -89,13 +89,17 @@ export class squadVehicleMarker extends Marker {
     }
 
 
+    get _flagId() {
+        return App.minimap.layer?.factions?._flagId(this.faction) ?? this.faction;
+    }
+
     getCardHTML() {
         return `
             <div class='spawnVehicleCard animate__animated animate__fadeIn animate__faster'>
 
                 <div class="vehTitle">
                     <div class="vehName">${i18next.t(this.vehicle.type, { ns: "vehicles" })}</div>
-                    <img class="vehFlag" src="/img/flags/${this.modFolder}/${this.faction}.webp" class="img-flag" />
+                    <img class="vehFlag" src="/img/flags/${this.modFolder}/${this._flagId}.webp" class="img-flag" />
                 </div>
 
                 <div class="statsHolder">
@@ -127,7 +131,7 @@ export class squadVehicleMarker extends Marker {
                         <img src="/img/icons/default/vehicles/${this.vehicle.icon}.svg" onerror="this.onerror=null; this.src='/img/icons/default/vehicles/map_truck_transport.svg';"/>
                     </div>
                     <div class="vehName">${i18next.t(this.vehicle.type, { ns: "vehicles" })}</div>
-                    <img class="vehFlag" src="/img/flags/${this.modFolder}/${this.faction}.webp" />
+                    <img class="vehFlag" src="/img/flags/${this.modFolder}/${this._flagId}.webp" />
                 </div>
 
                 <div class="statsHolder">

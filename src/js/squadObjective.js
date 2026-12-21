@@ -7,13 +7,6 @@ import { FactionCtxMenu } from "./squadFactionCtxMenu.js";
 import SquadLaneSolver from "./squadLaneSolver.js";
 import { SquadCapZone } from "./squadCapZone.js";
 
-// Modded factionIDs are prefixed with the mod key (e.g. "SU_RGF", "WZ_RGF"), but
-// faction translations are shared with vanilla ("RGF") - strip the prefix for
-// i18next lookup. Images use the full prefixed factionID as-is.
-export function translationId(factionID) {
-    return factionID ? factionID.replace(/^(SU|WZ)_/, "").replace(/-\d+$/, "").replace(/P[12]$/, "") : factionID;
-}
-
 export class SquadObjective {
 
     constructor(latlng, layer, objCluster, isMain, cluster) {
@@ -186,8 +179,9 @@ export class SquadObjective {
         const folder = isMainFallback ? "" : `${this.layer.modFolder}/`;
         if (isMainFallback) {
             fileName = App.userSettings.circlesFlags ? "main_circle" : "main";
-        } else if (App.userSettings.circlesFlags) {
-            fileName = `circles/${fileName}`;
+        } else {
+            fileName = this.layer.factions?._flagId(fileName) ?? fileName;
+            if (App.userSettings.circlesFlags) fileName = `circles/${fileName}`;
         }
         this.flag.getElement().style.backgroundImage = `url('/img/flags/${folder}${fileName}.webp')`;
     }
@@ -249,11 +243,13 @@ export class SquadObjective {
                 if (this.objectName === "00-Team1 Main") {
                     html = `<span><span data-i18n="common:team1">${i18next.t("team1", { ns: "common" })}</span>`;
                     const faction1 = document.querySelector(".dropbtn8").value;
-                    if (faction1 != null) html += ` : <span data-i18n="factions:${translationId(faction1)}">${i18next.t(translationId(faction1), { ns: "factions" })}</span>`;
+                    const translation1 = this.layer.factions?._translationId(faction1);
+                    if (faction1 != null) html += ` : <span data-i18n="factions:${translation1}">${i18next.t(translation1, { ns: "factions" })}</span>`;
                 } else {
                     html = `<span><span data-i18n="common:team2">${i18next.t("team2", { ns: "common" })}</span>`;
                     const faction2 = document.querySelector(".dropbtn10").value;
-                    if (faction2 != null) html += ` : <span data-i18n="factions:${translationId(faction2)}">${i18next.t(translationId(faction2), { ns: "factions" })}</span>`;
+                    const translation2 = this.layer.factions?._translationId(faction2);
+                    if (faction2 != null) html += ` : <span data-i18n="factions:${translation2}">${i18next.t(translation2, { ns: "factions" })}</span>`;
                 }
                 html += "</span>";
 

@@ -30,8 +30,9 @@ export default class SquadFactions {
 
     /**
      * Modded factionIDs are prefixed with the mod key (e.g. "SU_RGF", "WZ_RGF"), but
-     * faction translations are shared with vanilla ("RGF") - strip the prefix for
-     * i18next lookup. Images use the full prefixed factionID as-is.
+     * faction translations are shared with vanilla ("RGF") - the API now provides
+     * the already-clean shortName for lookup. Images use the full prefixed
+     * factionID as-is.
      *
      * A few SuperMod factions reuse a vanilla short code for a faction with a
      * different full name (e.g. "SU_CAF" = Canadian Ground Forces, vs vanilla
@@ -40,14 +41,25 @@ export default class SquadFactions {
      */
     static MODDED_TRANSLATION_OVERRIDES = ["CAF", "USMC"];
 
+    _findFaction(factionID) {
+        const { team1Units, team2Units } = this.factionData.teamConfigs.factions;
+        return team1Units.find((f) => f.factionID === factionID) || team2Units.find((f) => f.factionID === factionID);
+    }
+
+    // Flag images are now also stored under their mod folder keyed by shortName.
+    _flagId(factionID) {
+        if (!factionID) return factionID;
+        return this._findFaction(factionID)?.shortName || factionID;
+    }
+
     _translationId(factionID) {
         if (!factionID) return factionID;
+        const shortName = this._flagId(factionID);
         const isModded = /^(SU|WZ)_/.test(factionID);
-        const stripped = factionID.replace(/^(SU|WZ)_/, "").replace(/-\d+$/, "").replace(/P[123]$/, "");
-        if (isModded && SquadFactions.MODDED_TRANSLATION_OVERRIDES.includes(stripped)) {
-            return `${stripped}_SU`;
+        if (isModded && SquadFactions.MODDED_TRANSLATION_OVERRIDES.includes(shortName)) {
+            return `${shortName}_SU`;
         }
-        return stripped;
+        return shortName;
     }
 
     /**
@@ -84,7 +96,7 @@ export default class SquadFactions {
     setBarFlag(id, val) {
         const el = document.querySelector(id);
         if (!el) return;
-        const src = val ? `/img/flags/${this.squadLayer.modFolder}/${encodeURIComponent(val.trim())}.webp` : "/img/flags/unknown.webp";
+        const src = val ? `/img/flags/${this.squadLayer.modFolder}/${encodeURIComponent(this._flagId(val.trim()))}.webp` : "/img/flags/unknown.webp";
         const name = val ? i18next.t(this._translationId(val), { ns: "factions" }) : "?";
 
         const img = document.createElement("img");
@@ -787,7 +799,7 @@ export default class SquadFactions {
         if (titleEl) titleEl.textContent = val ? i18next.t(this._translationId(val) + "_displayName", { ns: "factions" }) : "";
 
         // strip anything but alphanumerics/underscore/dash to prevent path traversal via faction value
-        const sanitizedVal = val ? val.replace(/[^a-zA-Z0-9_-]/g, "") : val;
+        const sanitizedVal = val ? this._flagId(val).replace(/[^a-zA-Z0-9_-]/g, "") : val;
 
         img.src = sanitizedVal ? `/img/flags/${this.squadLayer.modFolder}/${sanitizedVal}.webp` : "/img/flags/unknown.webp";
         img.addEventListener("error", () => { img.src = "/img/flags/unknown.webp"; }, { once: true });
@@ -854,7 +866,7 @@ export default class SquadFactions {
             const selected = currentVal === faction.factionID ? "_selected" : "";
             const translationId = this._translationId(faction.factionID);
             html += `<div class="faction-item ${selected}" data-faction="${faction.factionID}" title="${i18next.t(translationId + "_displayName", { ns: "factions" })}">
-                <img src="/img/flags/${this.squadLayer.modFolder}/${faction.factionID}.webp" onerror="this.onerror=null;this.src='/img/flags/unknown.webp';"/>
+                <img src="/img/flags/${this.squadLayer.modFolder}/${faction.shortName || faction.factionID}.webp" onerror="this.onerror=null;this.src='/img/flags/unknown.webp';"/>
                 <div class="faction-label">${i18next.t(translationId, { ns: "factions" })}</div>
             </div>`;
         });
