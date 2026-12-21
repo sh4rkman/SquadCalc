@@ -777,7 +777,7 @@ export default class SquadFactions {
         const fallback = team === 1 ? "Team1" : "Team2";
         const name = (factionId || fallback).replace(/[^a-zA-Z0-9_-]/g, "");
         const folder = factionId ? `${this.squadLayer.modFolder}/` : "";
-        const newSrc = `/img/spawnGroup/${folder}${name}.webp`;
+        const newSrc = `/img/teamImages/${folder}${name}.webp`;
         img.style.transition = "opacity 0.15s ease";
         img.style.opacity = "0";
         setTimeout(() => {

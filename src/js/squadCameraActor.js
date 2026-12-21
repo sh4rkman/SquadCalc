@@ -89,7 +89,7 @@ export class squadCameraActor extends Marker {
         tip.popper.addEventListener("contextmenu", e => e.preventDefault());
 
         let html = `
-            <div class='spawnGroupCard animate__animated animate__fadeIn animate__faster'>
+            <div class='teamImageCard animate__animated animate__fadeIn animate__faster'>
                 <div class="spawnTitle"><div class="spawnName">${i18next.t("common:respawnCamera")}</div></div>
                 <div class="statsHolder">
                     <div class="rightClicToRemove">

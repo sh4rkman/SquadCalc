@@ -107,13 +107,13 @@ export class squadSpawnGroup extends Marker {
         if (this.temporary) spawnName = `${i18next.t("common:temporary")}`;
 
         let html = `
-            <div class='spawnGroupCard animate__animated animate__fadeIn animate__faster'>
+            <div class='teamImageCard animate__animated animate__fadeIn animate__faster'>
                 <div class="spawnTitle"><div class="spawnName">${teamName} ${spawnName}</div></div>
                 <div class="statsHolder">
                     ${this.getDelayHTML()}
                     ${this.getSpawningEnabledHTML()}
                 </div>
-                <img src="/img/spawnGroup/${team === "Team1" || team === "Team2" ? "" : `${this.layer.modFolder}/`}${team}.webp"/>
+                <img src="/img/teamImages/${team === "Team1" || team === "Team2" ? "" : `${this.layer.modFolder}/`}${team}.webp"/>
             </div>
         `;
         
