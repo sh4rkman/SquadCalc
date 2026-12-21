@@ -1,9 +1,10 @@
 // Explicit list of known mod keys, independent of weapons.js/maps.js.
 export const MODS = [
     "SuperMod",
-    "InfiniteWarefare",
+    // "InfiniteWarefare", // paused
     "SteelDivision",
     "SquadAdminTools",
     "GalacticContention",
-    "WarZone"
+    // "WarZone", // paused
+    "FBG"
 ];
