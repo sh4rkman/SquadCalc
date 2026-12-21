@@ -758,7 +758,13 @@ export default class SquadLayer {
             "SD_AlBasrah_Legacy_Invasion_v1",
             "SD_AlBasrah_Legacy_Invasion_v2",
             "SD_AlBasrah_Legacy_Invasion_v3",
-            "SD_AlBasrah_Legacy_RAAS_v1"
+            "SD_AlBasrah_Legacy_RAAS_v1",
+            "AlBasrah_L_AAS_v1",
+            "FBG_AlBasrah_L_Invasion_v1",
+            "FBG_AlBasrah_L_Invasion_v2",
+            "oldbasrahLayer_v2",
+            "AlBasrah_L_RAAS_v1",
+            "AlBasrah_L_TC_v1"
         ];
 
         // There's no border but the map bounds
