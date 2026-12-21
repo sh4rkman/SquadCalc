@@ -292,10 +292,10 @@ export var WEAPONS = [
         }]
     },
     /*
-     * INFINITE WAREFARE
+     * INFINITE WAREFARE (paused)
      * https://steamcommunity.com/sharedfiles/filedetails/?id=3405835668
      */
-    {
+    /* {
         name: "PZL07",
         deceleration: 0,
         decelerationTime: 0,
@@ -329,7 +329,7 @@ export var WEAPONS = [
                 explosionDistanceFromImpact: 10,
                 damageFallOff: 1.3,
             }]
-    },
+    }, */
     /*
      * Steel Division
      * https://steamcommunity.com/sharedfiles/filedetails/?l=french&id=2432926361
