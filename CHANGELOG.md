@@ -1,3 +1,16 @@
+# <img src="https://img.shields.io/badge/-hotfix-grey?style=for-the-badge"> **46.4.1** *(2026-12-30)*
+
+</br><img src="https://img.shields.io/badge/-new%20features-green">
+- Added support for the FBG mod
+
+</br><img src="https://img.shields.io/badge/-%20removed%20-red">
+- Removed the Christmas falling snow theme
+
+</br><img src="https://img.shields.io/badge/-%20dev%20-grey">
+- Updated dependencies
+
+
+
 # <img src="https://img.shields.io/badge/-hotfix-grey?style=for-the-badge"> **46.4.0** *(2026-12-15)*
 
 </br><img src="https://img.shields.io/badge/-new%20features-green">
