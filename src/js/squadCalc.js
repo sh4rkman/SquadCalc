@@ -493,8 +493,8 @@ export default class SquadCalc {
                 }
                 return;
             }
-            // buildFavoriteServersDropdown() re-triggers "change" just to refresh its own
-            // Choices UI selection - skip re-running server mode when it's already active
+            // The server browser re-triggers "change" when a row is clicked - skip re-running
+            // server mode when the dropdown still holds the server that is already active
             if (this.squadServersBrowser && String(this.squadServersBrowser.selectedServer) === String(serverId)) return;
 
             this.updateUrlParams({ server: serverId });
@@ -869,7 +869,8 @@ export default class SquadCalc {
         this.SERVER_SELECTOR.querySelector("option[value='']")?.setAttribute("data-i18n", "common:favServers");
         this.SERVER_SELECTOR.closest(".dropdown").querySelector(".choices__placeholder")?.setAttribute("data-i18n", "common:favServers");
 
-        triggerChange(this.SERVER_SELECTOR, true);
+        // No "change" here: with an active server that isn't a favorite the dropdown is empty,
+        // and its change handler would deselect that server
         // #serverSelector's own stylesheet rule sets display:none - removeProperty wouldn't undo that
         document.getElementById("serverSelector").style.display = "block";
     }

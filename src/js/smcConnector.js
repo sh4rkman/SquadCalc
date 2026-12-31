@@ -5,6 +5,9 @@ let isConnecting = false;
 let socketMap = null;
 let socketCoordinates = null;
 let connectionInterval = null;
+let lastFocus = Date.now();
+
+window.addEventListener("focus", () => { lastFocus = Date.now(); });
 
 /**
  * Initializes WebSocket connections for map and coordinate data communication
@@ -115,6 +118,10 @@ async function setupWebSockets() {
             }
         });
 
+        socketCoordinates.addEventListener("message", (event) => {
+            if (event.data === "Servers") sendServers(event.target);
+        });
+
         // Add error and close event handlers for both sockets
         socketMap.addEventListener("close", handleDisconnect);
         socketMap.addEventListener("error", handleDisconnect);
@@ -133,6 +140,30 @@ function handleDisconnect() {
     document.querySelector(".btn-hd").disabled = false;
     setStatusBadge(false);
     startConnectionAttempts();
+}
+
+/**
+ * Answers the overlay's "Servers" request with the selected server and the favorites,
+ * so SquadMortarOverlay.exe can offer them and open SquadCalc with ?server=ID
+ * With several tabs open, the overlay uses the answer with the latest lastFocus
+ * Only sent on request: older overlays would display it as coordinates
+ * @param {WebSocket} socket - WebSocket connection that asked
+ */
+function sendServers(socket) {
+    const browser = App.squadServersBrowser;
+    const selectedId = browser?.selectedServer;
+    // A selected server can be missing from serversData for a while, e.g. when it restarts
+    const selected = browser?.serversData?.find(server => server.id == selectedId);
+    const favoriteIds = JSON.parse(localStorage.getItem("favoriteServers")) ?? [];
+
+    socket.send(JSON.stringify({
+        lastFocus,
+        selected: selectedId ? { id: selectedId, name: selected?.attributes.name ?? selectedId } : null,
+        // The dropdown keeps its last entry after the last favorite is removed, hence the check
+        favorites: [...App.SERVER_SELECTOR.options]
+            .filter(option => favoriteIds.includes(option.value))
+            .map(option => ({ id: option.value, name: option.text })),
+    }));
 }
 
 /**
